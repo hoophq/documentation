@@ -136,6 +136,7 @@
                       "integrations/claude-managed-agents",
                       "integrations/openai-agents",
                       "integrations/aws-agentcore",
+                      "integrations/nvidia-openshell",
                       "integrations/okta",
                       "integrations/google-cloud",
                       "integrations/databricks",

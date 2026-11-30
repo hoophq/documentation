@@ -1,0 +1,336 @@
+---
+title: "NVIDIA OpenShell"
+description: "PII redaction, SQL guardrails, and correlated audit trails for coding agents inside NVIDIA OpenShell sandboxes."
+---
+
+[NVIDIA OpenShell](https://docs.nvidia.com/openshell/about/overview) runs coding agents (`claude`, `codex`, `pi`, `omp`) inside kernel-isolated sandboxes using Landlock, seccomp, executable path checks, and proxy-side credential substitution. The agent holds placeholder API keys and routes outbound connections through the OpenShell supervisor.
+
+Hoop integrates with OpenShell across two traffic paths without modifying the agent or handling OpenShell provider credentials:
+
+1. **Supervisor Middleware (`hoop start openshell` or `openshell:` in `hoop start sidecar`):** The OpenShell supervisor calls Hoop over gRPC before injecting provider credentials (`PRE_CREDENTIALS`) and before returning upstream responses (`PRE_RETURN`). Hoop enforces HTTP, OPA, embedded SQL, and risk-analyzer policies, and redacts or blocks PII and secrets across prompts, JSON responses, streaming SSE chunks, and outgoing WebSocket text frames.
+2. **Database and wire-protocol proxy (`hoop start sidecar`):** OpenShell treats raw TCP databases, gRPC, and SSH as opaque bytes. Pointing OpenShell `protocol: tcp` rules to Hoop's Sidecar adds SQL/gRPC/SSH guardrails and wire-level result-set masking while OpenShell's network fence blocks direct database access.
+
+```mermaid
+flowchart LR
+    Agent["Coding Agent in Sandbox<br/>(Claude, Codex, Pi, OMP)"]
+    Sup["OpenShell Supervisor<br/>(Host + binary policy, API key injection)"]
+    MW["Hoop OpenShell Middleware (gRPC)<br/>Policy, OPA, SQL-in-HTTP, Alcatraz PII"]
+    SC["Hoop Sidecar (TCP/Wire)<br/>SQL/gRPC/SSH guardrails + PII masking"]
+    API["LLM Providers and Internal HTTPS APIs"]
+    DB["Postgres, MySQL, MSSQL, gRPC, SSH"]
+
+    Agent --> Sup
+    Sup <-->|"PRE_CREDENTIALS / PRE_RETURN"| MW
+    Sup --> API
+    Sup -->|"protocol: tcp (allowlisted binary)"| SC --> DB
+```
+
+<Warning>
+OpenShell's Supervisor Middleware skips `tls: skip`, `h2c`, raw TCP, compressed responses, and WebSocket binary or server-to-agent frames. Route databases, gRPC, and SSH through `hoop start sidecar` using OpenShell `protocol: tcp` rules.
+</Warning>
+
+---
+
+## Requirements
+
+- [NVIDIA OpenShell](https://docs.nvidia.com/openshell/about/installation) `0.1.10` or newer with a working compute driver (`docker`, `podman`, `vm`, or `kubernetes`).
+- The `hoop` CLI (or the `hoophq/hoopdev` container image) with `hoop start openshell` and `hoop openshell init`.
+- For production deployments: a TLS certificate/key pair for Hoop's gRPC listener and HTTPS access to the OpenShell gateway's `/.well-known/openid-configuration` JWKS endpoint (or the gateway's Ed25519 public key).
+
+---
+
+## Setup
+
+<Steps>
+  <Step title="Register Hoop in OpenShell gateway.toml">
+    Run `hoop openshell init` to upsert the `[[openshell.supervisor.middleware]]` entry into your OpenShell `gateway.toml` (schema v2) and generate a starter `sandbox-policy.yaml`:
+
+    <Tabs>
+      <Tab title="Local / VM development">
+        ```bash
+        hoop openshell init --allow-insecure --compute-driver docker
+        ```
+      </Tab>
+      <Tab title="Production (TLS + EdDSA JWKS)">
+        ```bash
+        hoop openshell init \
+          --endpoint https://hoop-openshell.internal:50051 \
+          --tls-ca /etc/openshell/hoop-ca.pem \
+          --audience urn:openshell:extension:middleware:hoop-guard
+        ```
+      </Tab>
+    </Tabs>
+
+    Pass `--dry-run` to preview the generated `gateway.toml` and `sandbox-policy.yaml` before writing files.
+  </Step>
+
+  <Step title="Start the Hoop OpenShell middleware">
+    Run Hoop as a dedicated middleware process (`hoop start openshell`) or embed it inside `hoop start sidecar` so one process serves HTTP/LLM middleware alongside database/gRPC/SSH lanes and shares one audit sink and TUI.
+
+    <Tabs>
+      <Tab title="Standalone (hoop start openshell)">
+        Omit `--config` to boot with the built-in `llm-dlp` profile, which redacts emails, credit cards, CPFs, CNPJs, IBANs, AWS access keys, JWTs, and private keys:
+
+        ```bash
+        # Local development
+        hoop start openshell \
+          --listen 0.0.0.0:50051 \
+          --admin-listen 127.0.0.1:19051 \
+          --audit-log ./audit.jsonl \
+          --allow-insecure
+        ```
+
+        For production with TLS and OpenShell EdDSA JWT verification:
+
+        ```bash
+        hoop start openshell \
+          --listen 0.0.0.0:50051 \
+          --admin-listen 0.0.0.0:19051 \
+          --config /etc/hoop/profiles.yaml \
+          --audit-log /var/log/hoop/audit.jsonl \
+          --tls-cert /etc/hoop/tls/tls.crt \
+          --tls-key /etc/hoop/tls/tls.key \
+          --gateway-id "<OPENSHELL_GATEWAY_ID>" \
+          --audience "urn:openshell:extension:middleware:hoop-guard" \
+          --discovery-url "https://<OPENSHELL_GATEWAY_HOST>/.well-known/openid-configuration" \
+          --jwks-ca-cert /etc/openshell/ca.crt
+        ```
+      </Tab>
+      <Tab title="Unified (hoop start sidecar)">
+        Add an `openshell:` block beside your `listeners:` in one sidecar config file:
+
+        ```yaml sidecar.yaml
+        admin:
+          listen: 127.0.0.1:19000
+          api_listen: 127.0.0.1:19002
+
+        openshell:
+          listen: 0.0.0.0:50051
+          allow_insecure: true
+          default_profile: llm-dlp
+          profiles:
+            llm-dlp:
+              request_pii_action: redact
+              response_pii_action: redact
+              pii:
+                entities: [EMAIL_ADDRESS, CREDIT_CARD, BR_CPF, AWS_ACCESS_KEY, JWT, PRIVATE_KEY]
+
+        listeners:
+          - name: appdb
+            protocol: postgres
+            listen: 0.0.0.0:5432
+            upstream: 127.0.0.1:15432
+            guardrails:
+              rules:
+                - name: no_destructive_sql
+                  type: operation
+                  operations: [delete, drop, truncate]
+                  message: "destructive SQL statements are blocked by Hoop"
+            mask:
+              rules:
+                - name: mask_customer_pii
+                  entities: [EMAIL_ADDRESS, BR_CPF, CREDIT_CARD]
+                  strategy: redact
+        ```
+
+        Validate and start:
+
+        ```bash
+        hoop start sidecar --config sidecar.yaml --validate
+        hoop start sidecar --config sidecar.yaml
+        ```
+      </Tab>
+    </Tabs>
+
+    Check readiness:
+
+    ```bash
+    curl -fsS http://127.0.0.1:19051/readyz   # standalone mode
+    curl -fsS http://127.0.0.1:19000/healthz  # unified sidecar mode
+    ```
+  </Step>
+
+  <Step title="Restart the OpenShell gateway and verify discovery">
+    ```bash
+    # Linux systemd user gateway
+    systemctl --user restart openshell-gateway
+
+    # macOS Homebrew gateway
+    brew services restart openshell
+
+    # Confirm protocol 1.0 + http-hooks negotiation
+    openshell gateway info
+    ```
+
+    `openshell gateway info` lists `hoop-guard` under `Extensions`:
+
+    ```text
+    hoop-guard (supervisor-middleware)
+      Implementation: hoop/openshell-middleware (protocol 1.0)
+      Capabilities: openshell.supervisor-middleware.contract, openshell.supervisor-middleware.http-hooks
+      Requires gateway: openshell.supervisor-middleware.http-hooks
+    ```
+  </Step>
+
+  <Step title="Attach Hoop in sandbox-policy.yaml and launch an agent">
+    Reference `hoop-guard` under `network_middlewares:` in your sandbox policy. Your existing agent images and OpenShell providers stay unchanged:
+
+    ```yaml sandbox-policy.yaml
+    version: 1
+
+    network_middlewares:
+      hoop-dlp:
+        middleware: hoop-guard
+        order: 10
+        on_error: fail_closed
+        config:
+          profile: llm-dlp
+        endpoints:
+          include:
+            - "api.anthropic.com"
+            - "api.openai.com"
+            - "chatgpt.com"
+            - "openrouter.ai"
+            - "*-aiplatform.googleapis.com"
+    ```
+
+    Launch a coding agent (`claude`, `codex`, `pi`, or `omp`) with the policy, or apply it live to a running sandbox:
+
+    ```bash
+    openshell sandbox create \
+      --name claude-dev \
+      --from claude-agent:local \
+      --provider claude \
+      --policy ./sandbox-policy.yaml
+
+    # Or hot-reload onto an existing sandbox
+    openshell policy set claude-dev --policy ./sandbox-policy.yaml --wait
+    ```
+  </Step>
+</Steps>
+
+---
+
+## Database and Wire-Protocol Guardrails
+
+For PostgreSQL, MySQL, MSSQL, Oracle, ClickHouse, MongoDB, gRPC, and SSH, route sandbox `protocol: tcp` egress to `hoop start sidecar` instead of the raw target.
+
+OpenShell enforces two rules on `protocol: tcp` endpoints:
+- Use a DNS hostname rather than an IP literal, and list private target CIDRs in `allowed_ips`.
+- List the canonical executable path from `/proc/<pid>/exe` (on Debian/Ubuntu, `/usr/bin/psql` is a wrapper script that launches `/usr/lib/postgresql/*/bin/psql`).
+
+```yaml sandbox-policy.yaml
+network_policies:
+  hoop_postgres:
+    endpoints:
+      - host: hoop-db.internal.company.com
+        port: 5432
+        protocol: tcp
+        tls: skip
+        allowed_ips:
+          - 10.20.0.50/32
+    binaries:
+      - path: /usr/lib/postgresql/*/bin/psql
+      - path: /usr/bin/python3.12
+```
+
+Queries from inside the sandbox to `hoop-db.internal.company.com:5432` follow these rules:
+- `SELECT * FROM customers;` returns sensitive columns rewritten to `[REDACTED:EMAIL_ADDRESS]`, `[REDACTED:BR_CPF]`, and `[REDACTED:CREDIT_CARD]` before they enter the agent's context window.
+- `DELETE FROM customers WHERE id = 1;` fails with `FATAL: destructive SQL statements are blocked by Hoop`.
+- A connection attempt against the real database port fails with `Permission denied` at OpenShell's network fence.
+
+---
+
+## Profiles Reference
+
+Pass `--config profiles.yaml` to `hoop start openshell` to customize profiles; Hoop polls the file for edits and reloads on `SIGHUP` without dropping connections.
+
+```yaml profiles.yaml
+default_profile: llm-dlp
+
+profiles:
+  llm-dlp:
+    request_pii_action: redact      # allow | redact | deny
+    response_pii_action: redact     # allow | redact | deny
+    websocket_pii_action: redact    # allow | redact | deny
+    block_encoded_request: true     # deny compressed sandbox uploads (fail-closed)
+    inspect_headers: [accept, content-type, x-tenant]
+
+    pii:
+      entities:
+        - EMAIL_ADDRESS
+        - CREDIT_CARD
+        - BR_CPF
+        - BR_CNPJ
+        - IBAN_CODE
+        - AWS_ACCESS_KEY
+        - JWT
+        - PRIVATE_KEY
+      # Optional ONNX NER for PERSON, ORGANIZATION, LOCATION:
+      # ner:
+      #   models_dir: /opt/alcatraz/models
+      #   backend: ort
+      #   ort_library: /opt/alcatraz/ort/libonnxruntime.so
+
+    rules:
+      - name: block_admin_mutations
+        type: http_resource
+        methods: [POST, PUT, PATCH, DELETE]
+        resources: ["/admin/**"]
+        message: "mutations under /admin are blocked by Hoop"
+
+    # Optional OPA Data API policy evaluation:
+    # opa:
+    #   url: http://opa.internal:8181/v1/data/hoop/inspect
+    #   timeout: 1s
+
+  sql-over-http:
+    request_pii_action: redact
+    response_pii_action: redact
+    sql:
+      dialect: postgres             # postgres | mysql | mssql | clickhouse | oracle
+      fields:
+        "/api/2.0/sql/statements": "statement"
+        "/mcp/**": "params.arguments.query"
+      tools: ["run_query", "execute_sql"]
+      refuse:
+        - field: disposition
+          value: EXTERNAL_LINKS
+    rules:
+      - name: no_destructive_sql
+        type: operation
+        operations: [delete, drop, truncate]
+
+  risk-scored:
+    capture_request_body: true
+    analyzer:
+      provider: anthropic           # customer-owned: anthropic | openai | gemini | vertex
+      model: claude-sonnet-4-5-20250929
+      credentials_file: /run/secrets/anthropic-key
+      send: redacted                # redacted | raw
+      high: block
+      medium: warn
+      low: allow
+      trigger:
+        resources: ["/v1/webhooks/**"]
+```
+
+<Note>
+The OpenShell `analyzer` block requires a customer-owned provider (`anthropic`, `openai`, `gemini`, or `vertex`). Hoop rejects `provider: hoop` (Hoop-hosted LLM) at startup so sandbox traffic stays under your chosen model provider.
+</Note>
+
+---
+
+## Verification and Audit Correlation
+
+1. **Test prompt redaction:** Send a prompt containing `alice@example.com` from inside a sandboxed agent. The model receives `[REDACTED:EMAIL_ADDRESS]` instead of the address.
+2. **Watch Hoop audit logs:**
+   ```bash
+   tail -f ./audit.jsonl | grep --line-buffered '"masked"'
+   ```
+   Each record carries `principal: "sandbox:<sandbox_id>"`, `correlation_id: "<openshell_request_id>"`, `connection`, `masked_entities`, and `masked_count` without writing raw secret values.
+3. **Watch OpenShell OCSF logs:**
+   ```bash
+   openshell logs claude-dev --tail | grep --line-buffered -E 'transformed:true|FINDING:CREATE|replacement'
+   ```
+4. **Join both streams in your SIEM:** Match Hoop `principal` (`sandbox:<id>`) and `correlation_id` against OpenShell's OCSF `sandbox_id` and `request_id` fields.
