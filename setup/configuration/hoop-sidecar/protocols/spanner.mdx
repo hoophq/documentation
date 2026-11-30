@@ -72,7 +72,7 @@ The PostgreSQL side uses the same lexer as a postgres lane, with `"ident"`, `$1`
 - Backtick identifiers escape with a backslash, and `#` opens a comment.
 - Statement hints and table hints (`@{FORCE_INDEX=idx}`) skip cleanly, so `FROM albums@{FORCE_INDEX=i}` still reports the relation `albums`.
 
-SQL the scanner cannot read classifies as `unknown`, and so does a SQL-bearing RPC whose payload the lane could not parse (a capture truncated at `max_payload_bytes`, for example). Both cases fail closed under a rule naming `unknown`. Without that classification, padding a request past the capture budget would smuggle any DML through the lane.
+SQL the scanner cannot read classifies as `unknown`, and so does a SQL-bearing RPC whose payload the lane could not parse (a capture truncated at `max_payload_bytes`, for example). Both cases fail closed under a rule naming `unknown`. Without that classification, padding a request past the capture budget would smuggle any DML through the lane. With [`refuse_over_limit`](/setup/configuration/hoop-sidecar/protocols/grpc#a-message-over-the-inspection-limit), the lane refuses a request past the capture budget before any rule reads it.
 
 ---
 
