@@ -236,6 +236,41 @@ If legitimate data is being masked incorrectly:
 2. Disable that specific field type in configuration
 3. Or use [Guardrails](/learn/features/guardrails) for more precise control
 
+### A SQL IDE fails on a masked date, UUID or number (PostgreSQL)
+
+A masked value is text, such as `######5-22`. An IDE that reads each column by its type (DBeaver, DataGrip and other JDBC clients) cannot read that text in a `date`, `uuid` or number column and shows an error such as `Bad value for type timestamp`. `psql` and the web terminal show the text, so only typed clients fail.
+
+To fix it, send a value of the column type in place of the text:
+
+1. Update the gateway and the agent to a version that lists the flag.
+2. Go to **Organization > Settings > Experimental**.
+3. Toggle `experimental.postgres_masked_typed_placeholder` to **On**.
+4. Reconnect the IDE: the agent reads the flag when a connection opens.
+
+<Note>
+  The flag is **off by default** because it also changes what `psql` and the web terminal show in these columns.
+</Note>
+
+#### Values that mean "masked" in a typed PostgreSQL column
+
+With the flag on, a masked cell shows one of these fixed values. When you see one in a column that a masking rule covers, the real value is hidden.
+
+| Column type | Masked cell |
+|-------------|-------------|
+| `date` | `1970-01-01` |
+| `timestamp` | `1970-01-01 00:00:00` |
+| `timestamptz` | `1970-01-01 00:00:00+00`, shown in the time zone of the client |
+| `time`, `timetz` | `00:00:00` |
+| `smallint`, `integer`, `bigint`, `numeric`, `real`, `double precision` | `0` |
+| `uuid` | `00000000-0000-0000-0000-000000000000` |
+| `inet` | `0.0.0.0` |
+| Every other built-in type: `boolean`, `interval`, `bytea`, arrays, ranges | `NULL` |
+| `text`, `varchar`, `char`, `json`, `jsonb`, `xml`, enums | The masked text, as before |
+
+- `boolean` shows `NULL`, because `false` reads as real data.
+- A cell that is not masked keeps its value.
+- A [sidecar](/setup/configuration/hoop-sidecar/protocols/postgres#masking) `postgres` lane uses the same table and needs no flag.
+
 ### Performance Impact
 
 Live Data Masking adds latency to query results:
