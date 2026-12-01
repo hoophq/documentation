@@ -161,8 +161,8 @@ Microsoft Entra ID sends group IDs (GUIDs) by default, not names. Name those IDs
 
 You can link a Hoop user to their Slack ID in three ways:
 
-- **Automatic email lookup (`experimental.slack_lookup_by_email`):** enable in **Settings** → **Experimental**. At OIDC or SAML login (and before first login when sending a sidecar owner DM), Hoop looks up the matching active, non-guest, confirmed-email member in your Slack workspace using `users:read.email`.
-- **Self-service connect code (`experimental.slack_connect_code`):** enable in **Settings** → **Experimental**. Users without a Slack ID click **Connect Slack** in the user menu and send `/hoop link <code>` to the Hoop bot in Slack. Works even when Slack and identity provider emails differ.
+- **Automatic email lookup:** enable **Automatically link Slack users by email** in **Settings** → **Slack** → **Configurations** (default off). At OIDC or SAML login (and before first login when sending a sidecar owner DM), Hoop looks up the matching active, non-guest, confirmed-email member in your Slack workspace using `users:read.email`.
+- **Self-service connect code:** whenever Slack is configured, users without a Slack ID click **Connect Slack** in the user menu and send `/hoop link <code>` to the Hoop bot in Slack. Works even when Slack and identity provider emails differ.
 - **Manual:** set the **Slack ID** on **Settings** → **Users**. To copy it in Slack: open the person's profile → **⋮** → **Copy member ID** (`U…`).
 
 ---
@@ -174,7 +174,7 @@ Go to **AI Analyzer** and open the rule. Set a risk level to **Hold for approval
 - **By groups**: pick the groups, or turn on **Sidecar owners can approve** to include the sidecar's configured owners (`GET`/`PUT /api/sidecars/:id/owners` or the **Owners** row on the Sidecar page). Optionally choose **Direct message** delivery, require **All groups must approve** or a **Minimum approvals** count, and configure **Escalation** to add backup groups after a delay.
 - **AI Decides**: the AI picks the groups from **Candidate Groups**, where none selected means every group. The **Slack** row under **Notify** sends the request as a direct message, to channels, or both. With it off, Slack gets the request as it does under **By groups**.
 
-When a level enables **Sidecar owners can approve**, Hoop sends direct messages to matched owners by default (and looks up unmatched owners by email when `experimental.slack_lookup_by_email` is on). It never falls back to the organization fallback channel. If the listener also names Slack channels, those channels receive a one-line notice without the statement or approve buttons.
+When a level enables **Sidecar owners can approve**, Hoop sends direct messages to matched owners by default (and looks up unmatched owners by email when **Automatically link Slack users by email** is enabled in Slack settings). It never falls back to the organization fallback channel. If the listener also names Slack channels, those channels receive a one-line notice without the statement or approve buttons.
 
 A level whose approver is **AI agent** files no approval request, so nothing reaches Slack.
 

@@ -134,12 +134,12 @@ Then, click on settings and add all the channels (separated by commas) you would
 To subscribe and sign up to receive notifications from the Hoop Bot, type `/hoop subscribe` and access the generated link. After signing in, the user will start to receive notifications when there's an access request approved and ready to be executed.
 
 
-### Automatic Email Linking and One-Time Connect Codes (Experimental)
+### Automatic Email Linking and One-Time Connect Codes
 
-Two opt-in flags in **Settings** → **Experimental** reduce manual Slack ID setup:
+Two built-in options reduce manual Slack ID setup without adding popups for existing users:
 
-- `experimental.slack_lookup_by_email` (default off): on OIDC or SAML login, when a Hoop user has no Slack ID, Hoop looks up the matching active, non-guest, confirmed-email member in your Slack workspace and stores their Slack ID. Requires `users:read` and `users:read.email` on the Slack app.
-- `experimental.slack_connect_code` (default off): users without a linked Slack ID see a **Connect Slack** prompt and user-menu item that generate a one-time 8-character code. Sending `/hoop link <code>` to the Hoop bot in Slack links the account directly, even when Slack and IdP emails differ.
+- **Automatically link Slack users by email:** enable in **Integrations** → **Slack** → **Configurations** (or set `SLACK_LOOKUP_BY_EMAIL=true` in the Slack plugin config, default off). On OIDC or SAML login, when a Hoop user has no Slack ID, Hoop looks up the matching active, non-guest, confirmed-email member in your Slack workspace and stores their Slack ID. Requires `users:read` and `users:read.email` on the Slack app.
+- **One-time connect code (`/hoop link`):** whenever the Slack integration is configured, users without a linked Slack ID see a **Connect Slack** item in the user menu that generates a one-time 8-character code. Sending `/hoop link <code>` to the Hoop bot in Slack links the account directly, even when Slack and IdP emails differ.
 
 ### Subscribing Manually (Optional)
 
