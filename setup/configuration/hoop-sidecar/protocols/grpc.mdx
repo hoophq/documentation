@@ -188,7 +188,7 @@ The listener form turns `raw` on; `string_fields` is set in the config file. Whe
 
 `strict` without `descriptors` or `discover` is a startup error: strictness about payloads nothing can decode would refuse every RPC. `raw` refuses `strict` for the same reason.
 
-An internal error while the lane inspects a request message refuses that RPC on every lane that inspects requests: `INTERNAL`, `grpc: internal error while inspecting the request`. The message does not reach the upstream, other RPCs on the lane go on, and the Sidecar logs the error with its stack, without the message.
+An internal error while the lane inspects a request or a response refuses that RPC with `INTERNAL`: `grpc: internal error while inspecting the request` when a request message caused it, `grpc: internal error while inspecting the call` otherwise. A request message that caused it does not reach the upstream; response messages already sent stay sent. Other RPCs on the lane go on, and the Sidecar logs the error with its stack, without the message.
 
 ### Fields outside the schema
 
