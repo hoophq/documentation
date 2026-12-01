@@ -109,7 +109,7 @@ listeners:
 | `sha256` | Pins the schema. A schema with another digest is a discovery failure, and the error names both digests. Empty accepts any schema the upstream reports. |
 | `fail_open` | What the lane does while it has no schema. `false`, the default, refuses every RPC. `true` forwards them with method-level inspection only. |
 
-**Pin it in production.** The schema now comes from the service the lane polices. A deploy can rename a field out from under a mask rule, or leave a field out of what reflection reports; that field then decodes as unknown and does not reach the audit trail. `sha256` stops both: when the service's schema changes, the lane refuses it until you review the change with `-grpc-discover` and update the pin.
+**Pin it in production.** The schema now comes from the service the lane polices. A deploy can rename a field out from under a mask rule, or leave a field out of what reflection reports; that field then decodes as unknown (see [Fields outside the schema](#fields-outside-the-schema)): a strict lane refuses every request that sets it, and in a response it does not reach the audit trail. `sha256` stops both: when the service's schema changes, the lane refuses it until you review the change with `-grpc-discover` and update the pin.
 
 **When discovery fails.** The upstream is unreachable, has reflection off, sends a set that does not load, or sends one that does not match the pin. The lane binds its address before the first attempt, and retries every second, doubling to 30 seconds:
 
@@ -183,9 +183,43 @@ The listener form turns `raw` on; `string_fields` is set in the config file. Whe
 | Method in a listed set | inspected, masked, forwarded | same |
 | Method in no listed set | forwarded with method-level inspection only; the lane logs the degradation | refused **before the upstream is dialed**: `FAILED_PRECONDITION`, naming the path |
 | Message that does not decode as its declared type | forwarded uninspected, logged | ends the RPC with `INTERNAL` |
+| Request message with a field outside the schema | forwarded; with `capture_payload`, the field reaches policy by number under `@unknown` | ends the RPC with `INVALID_ARGUMENT`, naming each path; no byte of the message reaches the upstream |
 | Lane with mask rules, either case | refused regardless: a redactor must not forward what it cannot decode | same |
 
 `strict` without `descriptors` or `discover` is a startup error: strictness about payloads nothing can decode would refuse every RPC. `raw` refuses `strict` for the same reason.
+
+### Fields outside the schema
+
+A client on a newer schema, or one that writes the bytes by hand, can send a field number the descriptor set does not declare. Protobuf decodes it as an unknown field and the upstream still reads it. A known field number sent with another wire type is the same case. The lane reads the wire bytes of each request message with the schema, so it finds these fields at any depth: in nested messages, list elements, groups, map entries and map values, and the message inside an `Any`. It also reads the bytes of content a decoder discards, such as a oneof member that a later member replaced. An `Any` sent in parts (its type in one occurrence of the field, its value in the next) is read the way protobuf merges it. The lane opens only the `Any` values the decoder keeps: in a replaced oneof member or a replaced map value, it checks the `Any` fields but not the message inside, as the backend discards that value too.
+
+- **`strict: true`** refuses the request message before any of it reaches the upstream. The client gets `INVALID_ARGUMENT` with the paths, for example `repro.v1.Query carries fields outside the schema: 5, owner.3`. The trailer statement records the status and message in the audit trail.
+- **`capture_payload: true` without `strict`** forwards the message and shows the fields to policy under the `@unknown` key, first in the rendering:
+
+  ```json
+  {"@unknown":{"5":["DROP TABLE orders"],"owner.3":["admin"]},"table":"orders","owner":{"name":"ann"}}
+  ```
+
+  The known fields render exactly as without `@unknown`. `pattern_match`, `pii` and OPA read these values like any other; a Rego rule can refuse any unknown field with `json.unmarshal(input.http.body)["@unknown"]`, while `input.http.body_truncated` is false.
+- **Neither** forwards the field unread.
+
+**How `@unknown` reads.**
+
+- A path names known fields by name and the unknown field by number: `owner.3`. It has no list index: `owners.4` collects field 4 of every element of `owners`. A map value is `.value.` (`by_name.value.4`), and an unknown field of the map entry itself is `by_name.3`. The fields of the message inside an `Any` take the `Any` field's path.
+- Each path holds a list, also for one occurrence, so sending a field twice does not change its shape. A value renders as in [raw mode](#no-schema-at-all-raw-mode): a number, text, a nested object keyed by number, or `base64:`.
+- `@unknown` comes first, so the capture limit (`max_payload_bytes`) cuts known fields before unknown ones. A cut rendering is not valid JSON and sets `body_truncated`.
+
+**What else is refused.**
+
+- A request type whose JSON form is not a plain object cannot carry `@unknown`: the wrappers (`StringValue` and the others), `Timestamp`, `Duration`, `FieldMask`, `ListValue` and `Value`. In a `Struct`, the client chooses the keys, `@unknown` included. With a field outside the schema, a request of one of these types is refused with `INVALID_ARGUMENT` on a capturing lane too.
+- A message that opens more `Any` values than four times its own size (at least 1 MiB in total), or nests deeper than 10,000 messages across `Any` values, is refused with `INVALID_ARGUMENT` on every lane that inspects requests.
+- A message the lane decodes but cannot scan is refused with `INVALID_ARGUMENT` on every lane that inspects requests. It never reaches the upstream without policy.
+- Under `strict`, an `Any` whose type is not in the schema ends the RPC with `INTERNAL`, also without `capture_payload`. Without `strict`, it is forwarded uninspected, as before.
+
+**What is not refused.** A duplicate map key, a oneof set twice and a non-repeated field sent twice are legal protobuf. Policy sees the last value, the one a compliant backend keeps.
+
+**Streams.** On a client or bidirectional stream, the messages before the refused one reach the upstream; the refused one and those after it do not. One exception: on a bidirectional stream where the upstream already answered, the client gets `INTERNAL` instead of `INVALID_ARGUMENT`. The refused message still never reaches the upstream.
+
+Response messages are not checked: a field outside the schema in a response is forwarded, is not rendered, and is not masked.
 
 ---
 
