@@ -251,6 +251,10 @@ To fix it, send a value of the column type in place of the text:
   The flag is **off by default** because it also changes what `psql` and the web terminal show in these columns.
 </Note>
 
+<Warning>
+  This flag replaces `experimental.postgres_masked_typed_null`, which is removed. If you had that flag on, turn on the new one after the update: until then the IDE error comes back.
+</Warning>
+
 #### Values that mean "masked" in a typed PostgreSQL column
 
 With the flag on, a masked cell shows one of these fixed values. When you see one in a column that a masking rule covers, the real value is hidden.
@@ -269,6 +273,8 @@ With the flag on, a masked cell shows one of these fixed values. When you see on
 
 - `boolean` shows `NULL`, because `false` reads as real data.
 - A cell that is not masked keeps its value.
+- When the IDE reads a result in more than one fetch (DBeaver in manual commit mode), the first run of a query can show `NULL` in every masked cell after the first batch, text columns included. Run the query again to see the values above.
+- The values are in ISO format (`1970-01-01`), also when the session uses another `DateStyle`.
 
 ### Performance Impact
 
