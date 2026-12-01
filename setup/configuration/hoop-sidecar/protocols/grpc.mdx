@@ -189,6 +189,8 @@ The listener form turns `raw` on; `string_fields` is set in the config file. Whe
 
 `strict` without `descriptors` or `discover` is a startup error: strictness about payloads nothing can decode would refuse every RPC. `raw` refuses `strict` for the same reason.
 
+An internal error while the lane inspects a request message refuses that RPC on every lane that inspects requests: `INTERNAL`, `grpc: internal error while inspecting the request`. The message does not reach the upstream, other RPCs on the lane go on, and the Sidecar logs the error with its stack, without the message.
+
 ### A message over the inspection limit
 
 `max_payload_bytes` cuts the rendering that policy, the AI analyzer and the audit trail read. It does not cut the message. By default the lane judges the first part and forwards the whole message, so a value after the cut reaches the upstream and no rule sees it. OPA can refuse such a message on `input.http.body_truncated`. A local rule cannot do it reliably.
