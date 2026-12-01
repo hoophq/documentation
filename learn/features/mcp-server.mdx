@@ -133,8 +133,8 @@ Each tool is also served under its earlier name: `reviews_list`, `reviews_get`, 
 
 | Tool | Purpose |
 |---|---|
-| `sessions_list` | List sessions with filters (user, connection, date range, approval status). Max 100 per page. |
-| `sessions_get` | Session metadata by ID |
+| `sessions_list` | List sessions with filters: user, connection (exact name), date range, status, approval status, sidecar, listener, and `denied` for sessions where a guardrail blocked a statement. `sidecar` and `listener` need the `experimental.sidecar_session_events` flag. Each result shows its origin, and a sidecar session shows its sidecar and listener. Max 100 per page. |
+| `sessions_get` | Session metadata by ID, with the rule name and message of each guardrail denial |
 | `sessions_get_content` | Input script and stdout/stderr output. Owner or admin/auditor only. |
 | `sessions_get_analysis` | Hoop's AI analysis: risk level, title, explanation, action |
 | `sessions_wait_analysis` | Long-poll until AI analysis is generated (it runs asynchronously after a session ends) |
