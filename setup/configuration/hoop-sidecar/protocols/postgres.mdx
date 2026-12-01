@@ -161,16 +161,6 @@ mask:
 
 Column rules match the names in the result set's `RowDescription`, and wherever the protocol names its values they beat detection.
 
-### Typed columns keep their type
-
-A masked value is text, and a client that reads each column by its type (pgjdbc and so DBeaver, pgx, a BI tool) fails on `[REDACTED:DATE_TIME]` in a `date` column. So in a column that is not text the codec writes a fixed value of the column type, in the result format of the column (text or binary): `1970-01-01` for a `date`, `0` for a number, `00000000-0000-0000-0000-000000000000` for a `uuid`, and `NULL` for a type with no such value, such as `boolean`. A text column keeps the masked text of the rule's strategy. The full table is in [Values that mean "masked" in a typed PostgreSQL column](/setup/configuration/live-data-masking/get-started#values-that-mean-masked-in-a-typed-postgresql-column).
-
-The codec reads the type and format of a row from the `RowDescription` in front of it. That covers a simple query (`psql`) and an extended query that describes its portal (pgjdbc on the first five runs of a statement, libpq, node-postgres).
-
-<Warning>
-  Rows that follow no `RowDescription` keep the masked text in every column: a statement the client described in an earlier round trip (pgx in its default mode, pgjdbc from the sixth run of one `PreparedStatement`), or a cursor read in more than one fetch. A typed client can fail on those rows in a `date`, `uuid` or number column.
-</Warning>
-
 ---
 
 ## Denials
