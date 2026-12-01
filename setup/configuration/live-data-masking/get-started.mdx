@@ -242,7 +242,7 @@ A masked value is text, such as `######5-22`. An IDE that reads each column by i
 
 To fix it, send a value of the column type in place of the text:
 
-1. Update the gateway and the agent to a version that lists the flag.
+1. Update the gateway and the agent to version **1.333.0** or later.
 2. Go to **Organization > Settings > Experimental**.
 3. Toggle `experimental.postgres_masked_typed_placeholder` to **On**.
 4. Reconnect the IDE: the agent reads the flag when a connection opens.
@@ -251,8 +251,12 @@ To fix it, send a value of the column type in place of the text:
   The flag is **off by default** because it also changes what `psql` and the web terminal show in these columns.
 </Note>
 
+<Note>
+  Available from version **1.333.0**. If `experimental.postgres_masked_typed_placeholder` is not listed in **Settings > Experimental**, the gateway is older: update it first. An agent older than 1.333.0 ignores the flag.
+</Note>
+
 <Warning>
-  This flag replaces `experimental.postgres_masked_typed_null`, which is removed. If you had that flag on, turn on the new one after the update: until then the IDE error comes back.
+  This flag replaces `experimental.postgres_masked_typed_null`, which is removed in 1.333.0. If you had that flag on, turn on the new one after the update: until then the IDE error comes back.
 </Warning>
 
 #### Values that mean "masked" in a typed PostgreSQL column
