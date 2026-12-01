@@ -188,6 +188,8 @@ The listener form turns `raw` on; `string_fields` is set in the config file. Whe
 
 `strict` without `descriptors` or `discover` is a startup error: strictness about payloads nothing can decode would refuse every RPC. `raw` refuses `strict` for the same reason.
 
+An internal error while the lane inspects a request message refuses that RPC on every lane that inspects requests: `INTERNAL`, `grpc: internal error while inspecting the request`. The message does not reach the upstream, other RPCs on the lane go on, and the Sidecar logs the error with its stack, without the message.
+
 ### Fields outside the schema
 
 A client on a newer schema, or one that writes the bytes by hand, can send a field number the descriptor set does not declare. Protobuf decodes it as an unknown field and the upstream still reads it. A known field number sent with another wire type is the same case. The lane reads the wire bytes of each request message with the schema, so it finds these fields at any depth: in nested messages, list elements, groups, map entries and map values, and the message inside an `Any`. It also reads the bytes of content a decoder discards, such as a oneof member that a later member replaced. An `Any` sent in parts (its type in one occurrence of the field, its value in the next) is read the way protobuf merges it. The lane opens only the `Any` values the decoder keeps: in a replaced oneof member or a replaced map value, it checks the `Any` fields but not the message inside, as the backend discards that value too.
