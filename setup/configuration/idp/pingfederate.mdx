@@ -1,0 +1,51 @@
+---
+title: "PingFederate"
+description: "Configure PingFederate as an OpenID Connect identity provider for Hoop."
+---
+
+Hoop connects to PingFederate over OpenID Connect (OIDC). When a PingFederate OIDC policy releases `email`, `name`, or `groups` at the `/userinfo` endpoint instead of inside the ID token, Hoop fetches the missing claims from `/userinfo` at sign-in and on token refresh.
+
+## Requirements
+
+- Administrator access to PingFederate
+- `API_URL`, the public base URL of your Hoop gateway or Control Plane
+
+## PingFederate Configuration
+
+<Steps titleSize="h3">
+  <Step title="Create an OAuth client">
+    Create an OAuth client in PingFederate with these settings:
+
+    - **Client Authentication:** Client Secret
+    - **Allowed Grant Types:** Authorization Code, Refresh Token
+    - **Redirect URI:** `{API_URL}/api/callback`
+    - **Scopes:** `openid`, `profile`, `email`, and your groups scope (for example `groups`)
+  </Step>
+  <Step title="Configure the OpenID Connect policy">
+    Attach an OpenID Connect policy to the client and fulfill these attributes in its contract:
+
+    - `sub`: unique, stable user identifier
+    - `email`: user email address (required; Hoop refuses a sign-in with an empty email)
+    - `name`: user display name
+    - `groups`: multi-valued list of group names
+
+    You can release `email`, `name`, and `groups` either in the ID token or through the `/userinfo` endpoint. Claims already present in the ID token take precedence over `/userinfo`.
+  </Step>
+  <Step title="Collect the credentials">
+    Copy the **Client ID**, **Client Secret**, and the PingFederate **Issuer URL** (the base URL serving `/.well-known/openid-configuration`).
+  </Step>
+</Steps>
+
+## Configure Hoop
+
+Open **Settings** → **Authentication** in the Hoop web app, select **PingFederate** as the provider, and enter:
+
+- **Issuer URL:** your PingFederate issuer URL
+- **Client ID** and **Client Secret**
+- **Custom Scopes:** include your groups scope if required by PingFederate (for example `groups`)
+- **Groups Claim:** the claim name that holds user groups (defaults to `groups`)
+- **Admin Role Name:** the group name whose members become Hoop administrators
+
+<Tip>
+  To keep users and groups synchronized between logins without waiting for a user to sign in, combine PingFederate OIDC with [SCIM 2.0 Provisioning](/setup/configuration/idp/scim).
+</Tip>

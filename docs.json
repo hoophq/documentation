@@ -384,7 +384,9 @@
                       "setup/configuration/idp/jumpcloud",
                       "setup/configuration/idp/aws-cognito",
                       "setup/configuration/idp/onelogin",
-                      "setup/configuration/idp/keycloak"
+                      "setup/configuration/idp/keycloak",
+                      "setup/configuration/idp/pingfederate",
+                      "setup/configuration/idp/scim"
                     ]
                   }
                 ]
