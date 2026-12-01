@@ -269,7 +269,7 @@ With the flag on, a masked cell shows one of these fixed values. When you see on
 | `uuid` | `00000000-0000-0000-0000-000000000000` |
 | `inet` | `0.0.0.0` |
 | Every other built-in type: `boolean`, `interval`, `bytea`, arrays, ranges | `NULL` |
-| `text`, `varchar`, `char`, `json`, `jsonb`, `xml`, enums | The masked text, as before |
+| `text`, `varchar`, `char`, `json`, `jsonb`, `xml`, enums | The masked text, as before. `NULL` for `jsonb` and enums when the client asks for binary results |
 
 - `boolean` shows `NULL`, because `false` reads as real data.
 - A cell that is not masked keeps its value.
