@@ -20,6 +20,7 @@ Hoop connects to PingFederate over OpenID Connect (OIDC). When a PingFederate OI
     - **Allowed Grant Types:** Authorization Code, Refresh Token
     - **Redirect URI:** `{API_URL}/api/callback`
     - **Scopes:** `openid`, `profile`, `email`, and your groups scope (for example `groups`)
+    - **Bypass Approval Page:** enable for internal corporate deployments so users are not prompted to uncheck `email` or `groups`
   </Step>
   <Step title="Configure the OpenID Connect policy">
     Attach an OpenID Connect policy to the client and fulfill these attributes in its contract:
@@ -45,6 +46,10 @@ Open **Settings** → **Authentication** in the Hoop web app, select **PingFeder
 - **Custom Scopes:** include your groups scope if required by PingFederate (for example `groups`)
 - **Groups Claim:** the claim name that holds user groups (defaults to `groups`)
 - **Admin Role Name:** the group name whose members become Hoop administrators
+
+<Note>
+  If your PingFederate instance uses a private or self-signed TLS certificate, make sure the gateway trusts that CA (for example by mounting your CA bundle and setting `SSL_CERT_FILE` in the gateway environment).
+</Note>
 
 <Tip>
   To keep users and groups synchronized between logins without waiting for a user to sign in, combine PingFederate OIDC with [SCIM 2.0 Provisioning](/setup/configuration/idp/scim).

@@ -171,7 +171,7 @@ You can link a Hoop user to their Slack ID in three ways:
 
 Go to **AI Analyzer** and open the rule. Set a risk level to **Hold for approval**. In the level's **Approver** card, under **Who approves**, select **Human**. Then set **How approval is done**; a save refuses a person level without it:
 
-- **By groups**: pick the groups, or turn on **Sidecar owners can approve** to include the sidecar's configured owners (`GET`/`PUT /api/sidecars/:id/owners` or the **Owners** row on the Sidecar page). Optionally choose **Direct message** delivery, require **All groups must approve** or a **Minimum approvals** count, and configure **Escalation** to add backup groups after a delay.
+- **By groups**: pick the groups, or turn on **Sidecar owners can approve** to include the sidecar's configured owners (`GET`/`PUT /api/sidecars/{nameOrID}/owners` or the **Owners** row on the Sidecar page). Optionally choose **Direct message** delivery, require **All groups must approve** or a **Minimum approvals** count, toggle **Require distinct approvers** (second pair of eyes), add **Break-glass override groups** (`force_groups`, force-approved in the Web UI or Approvals API), and configure **Escalation** to add backup groups by DM after a delay.
 - **AI Decides**: the AI picks the groups from **Candidate Groups**, where none selected means every group. The **Slack** row under **Notify** sends the request as a direct message, to channels, or both. With it off, Slack gets the request as it does under **By groups**.
 
 When a level enables **Sidecar owners can approve**, Hoop sends direct messages to matched owners by default (and looks up unmatched owners by email when **Automatically link Slack users by email** is enabled in Slack settings). It never falls back to the organization fallback channel. If the listener also names Slack channels, those channels receive a one-line notice without the statement or approve buttons.
@@ -261,6 +261,7 @@ hoop checks a click in this order and answers with the first check that fails. *
 | `approval request not found` | The approval request no longer exists | Nothing to do |
 | `This approval request expired. Nothing was released; running the statement again files a new approval request.` | The approval request passed its [time limit](/setup/configuration/hoop-sidecar/risk-analysis#time-limits) | Nothing to approve. Running the statement again files a new approval request |
 | `You cannot approve or reject this approval request` | None of the user's groups is on the approval request | Add the user to one of the approval request's groups |
+| `a different approver is required for each approval group` | The rule sets `distinct_approvers` and this user already approved one of the required groups | A second distinct approver must approve the remaining group |
 | Any other text | An internal error, shown as it came | Check the Control Plane log |
 
 ---

@@ -47,11 +47,11 @@ Authenticate every request with `Authorization: Bearer <scim-token>` and `Conten
 - `GET /api/scim/v2/Users/:id`
 - `POST /api/scim/v2/Users`
 - `PUT /api/scim/v2/Users/:id`
-- `PATCH /api/scim/v2/Users/:id` (path and pathless `PatchOp` replace/add/remove on `active`, `displayName`, `name`, `externalId`, `userName`, `emails`)
+- `PATCH /api/scim/v2/Users/:id` (path and pathless `PatchOp` `replace`/`add` on `active`, `displayName`, `name`, `externalId`, `userName`, `emails`; value-less `remove` clears `externalId` or `displayName`)
 - `DELETE /api/scim/v2/Users/:id`
 
 <Note>
-  **Email adoption and safe deletes.** If a user with the same email already exists in Hoop, `POST /Users` adopts that user row instead of creating a duplicate. When a SCIM-provisioned user later signs in with OIDC, Hoop adopts the same row by email and records their IdP `sub`. `DELETE /Users/:id` marks the user `inactive` rather than deleting audit history.
+  **Email adoption, uniqueness, and safe deletes.** If a user with the same email already exists in Hoop, `POST /Users` adopts that user row instead of creating a duplicate. Updating a user's email via `PUT` or `PATCH` to an email held by another user returns `409 Conflict`. When a SCIM-provisioned user later signs in with OIDC, Hoop adopts the same row by email and records their IdP `sub`. `DELETE /Users/:id` marks the user `inactive` rather than deleting audit history.
 </Note>
 
 ### Groups
@@ -63,7 +63,7 @@ Authenticate every request with `Authorization: Bearer <scim-token>` and `Conten
 - `PATCH /api/scim/v2/Groups/:id` (supports `add`, `replace`, and `remove` on `displayName`, `externalId`, `members`, and `members[value eq "<user-id>"]`)
 - `DELETE /api/scim/v2/Groups/:id`
 
-Group memberships write directly to Hoop's user groups, so sidecar approval rules and access rules see changes immediately.
+Group memberships write directly to Hoop's user groups, so sidecar approval rules and access rules see changes immediately. The reserved `sidecar-owners` group name cannot be created or renamed through SCIM (`409 Conflict`).
 
 ```bash
 # Create a user
