@@ -239,6 +239,8 @@ An `approvers.<level>` entry has these keys:
 | `notify` | Delivery override for a static `human` level: `{slack: {delivery: "dm" \| "channel" \| "both"}}` |
 | `all_groups_must_approve` | When `true`, every approver group on the level (including `owners` when set) must approve |
 | `min_approvals` | Minimum number of approver groups that must approve (ignored when `all_groups_must_approve` is `true`, default `1`) |
+| `distinct_approvers` | When `true`, each approval group must be approved by a different person (second pair of eyes). Requires `all_groups_must_approve` or `min_approvals >= 2` |
+| `force_groups` | Break-glass groups whose members can force-approve a multi-group review in a single decision |
 | `escalate` | `{after_sec, groups}` (`after_sec` between `60` and `604800`): adds `groups` to an unanswered pending review after the delay and sends their members a Slack direct message |
 | `prompt` | Replaces the approval agent's guidance on an `ai_agent` level |
 
@@ -251,10 +253,10 @@ These are refused at startup, by `--validate`, and by the Control Plane when it 
 | Setting | Why |
 |---|---|
 | `type` missing, or not `human` or `ai_agent` | The Sidecar cannot act on it |
-| `groups`, `owners`, `notify`, `escalate`, `all_groups_must_approve`, or `min_approvals` on an `ai_agent` level | Nobody would ask those people |
+| `groups`, `owners`, `notify`, `escalate`, `all_groups_must_approve`, `min_approvals`, `distinct_approvers`, or `force_groups` on an `ai_agent` level | Nobody would ask those people |
 | `prompt` on a `human` level | No agent reads it |
-| A blank entry in `groups` or `escalate.groups` | It matches no group |
-| `escalate.after_sec` outside `60` to `604800`, or `min_approvals` above the group count | Invalid approval policy |
+| A blank entry in `groups`, `force_groups`, or `escalate.groups` | It matches no group |
+| `escalate.after_sec` outside `60` to `604800`, `min_approvals` above the group count, or `distinct_approvers` with fewer than 2 required approvals | Invalid approval policy |
 | `approvers.<level>` on a level whose action does not hold | Nothing is held |
 
 On the Control Plane **AI Analyzer** rule, each level set to **Hold for approval** shows an **Approver** card. **Who approves** selects **AI agent**, with an optional prompt, or **Human**. A **Human** level also needs **How approval is done**: **By groups**, with the groups, or **AI Decides**, where the AI picks from **Candidate Groups**.
@@ -325,7 +327,27 @@ When that rule is the AI Analyzer rule's own, the Control Plane sets its groups 
 
 A block with `approvers` and no `approval_rule` is refused to such a Sidecar, naming the capability.
 
-The Control Plane also strips `notify`, `owners`, `escalate`, `all_groups_must_approve`, and `min_approvals` when serving a Sidecar that decodes `approvers` but does not report the corresponding capability (`analyzer_approver_notify`, `analyzer_approver_owners`, `analyzer_approver_escalate`, `analyzer_approver_min_approvals`), while continuing to enforce the policy on the Control Plane side.
+The Control Plane also strips `notify`, `owners`, `escalate`, `all_groups_must_approve`, `min_approvals`, `distinct_approvers`, and `force_groups` when serving a Sidecar that decodes `approvers` but does not report the corresponding capability (`analyzer_approver_notify`, `analyzer_approver_owners`, `analyzer_approver_escalate`, `analyzer_approver_min_approvals`, `analyzer_approver_distinct_approvers`, `analyzer_approver_force_groups`), while continuing to enforce the policy on the Control Plane side.
+
+#### Dynamic approvers from OPA (`phase: decide`)
+
+On a lane that configures `opa.url` and sets a risk level to `defer`, OPA's `phase: decide` rule can return `hold: true` with per-statement approvers, notification, and escalation settings:
+
+```json
+{
+  "hold": true,
+  "owners": true,
+  "groups": ["desk-7-leads"],
+  "all_groups_must_approve": true,
+  "distinct_approvers": true,
+  "force_groups": ["break-glass-admins"],
+  "notify": { "delivery": "both", "channels": ["C0123456789"] },
+  "escalate": { "after_sec": 900, "groups": ["risk"] },
+  "reason": "DELETE on trading.positions requires owner and desk-7-leads"
+}
+```
+
+The Control Plane accepts `opa_approval` only when the listener's composed configuration enables OPA and sets that risk level to `defer`. If OPA omits `notify`, Hoop sends Slack direct messages by default and never falls back to the organization default channel; any channel named in `notify.channels` is filtered against the listener's configured channels. If OPA sets `hold: true` with neither `owners` nor `groups`, Hoop falls back to the level's static `approvers` entry (or `admin`).
 
 #### Approving in the terminal
 
