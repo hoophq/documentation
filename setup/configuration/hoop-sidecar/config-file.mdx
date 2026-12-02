@@ -204,7 +204,7 @@ listeners:
 
 A connection past the limit:
 
-- On a relay lane (`postgres`, `clickhouse`, `mysql`, `mssql`, `mongodb`, `http` or a plug-in protocol), the Sidecar closes it at accept and logs `connection refused, at capacity` with the limit. The client gets a fast error and can retry.
+- On a relay lane (`postgres`, `clickhouse`, `mysql`, `mssql`, `mongodb`, `http` or a plug-in protocol), the Sidecar closes it at accept. The client gets a fast error and can retry. The Sidecar logs `connection refused, at capacity` with the limit (`max_conns`) and the number refused (`refused`): the first refusal at once, then at most one line every 10 seconds per listener, with the count since the last line.
 - On a `grpc`, `spanner` or `ssh` lane, it waits in the kernel's accept queue until a connection closes.
 
 Two lane types do not use `max_conns`:
