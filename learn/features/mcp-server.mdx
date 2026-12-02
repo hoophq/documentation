@@ -144,8 +144,8 @@ Each tool is also served under its earlier name: `reviews_list`, `reviews_get`, 
 | Tool | Purpose |
 |---|---|
 | `connections_create` / `connections_update` / `connections_delete` | Manage connections |
-| `guardrails_*` | Manage guardrail rules |
-| `datamasking_rules_*` | Manage data masking rules |
+| `guardrails_*` | Manage guardrail rules. The list and get tools show the sidecar listeners a rule runs on (`sidecar_spec`, `sidecar_targets`) |
+| `datamasking_rules_*` | Manage data masking rules. The list and get tools show the sidecar listeners a rule runs on |
 | `access_control_set` / `access_control_unset` / `access_control_get` / `access_control_list` | Restrict connections to specific user groups |
 | `access_request_rules_*` | Manage approval workflows for connections |
 | `runbook_rules_*` | Manage allowed runbooks per group/connection |
@@ -154,6 +154,18 @@ Each tool is also served under its earlier name: `reviews_list`, `reviews_get`, 
 
 <Note>
   Some admin tools (data masking, access request rules) are limited to **1 rule** on the OSS license. Upgrade for unlimited rules and additional features.
+</Note>
+
+### Sidecars (admin role required)
+
+| Tool | Purpose |
+|---|---|
+| `sidecars_fleet_status` | Counts for the whole organization: by status, version and config owner, and how many sidecars are stale. Lists the sidecars that match a filter (status, version, stale, name), problems first. |
+| `sidecars_get` | One sidecar by name or ID: status, version, last error, listeners, and the rules bound to each listener |
+| `sidecars_effective_config` | The configuration the control plane serves to a sidecar, with its bound rules folded in, and whether the sidecar applied it. Pass `listener` to see one listener. |
+
+<Note>
+  These tools only read. Change sidecars in the web app, the API or the [Terraform provider](https://registry.terraform.io/providers/hoophq/hoop/latest/docs). They do not return the license, OTLP headers or plugin option values.
 </Note>
 
 ---
