@@ -47,6 +47,10 @@ Open **Settings** → **Authentication** in the Hoop web app, select **PingFeder
 - **Groups Claim:** the claim name that holds user groups (defaults to `groups`)
 - **Admin Role Name:** the group name whose members become Hoop administrators
 
+<Warning>
+  Before saving an OIDC configuration over local authentication, generate a **Rollout API key** under **Advanced** (or make sure your admin email exists in PingFederate with your **Admin Role Name** group and the `groups` scope enabled). Switching to OIDC invalidates local tokens; if you lose admin access, use the rollout API key or see [Troubleshooting](/setup/configuration/idp/get-started#troubleshooting).
+</Warning>
+
 <Note>
   If your PingFederate instance uses a private or self-signed TLS certificate, make sure the gateway trusts that CA (for example by mounting your CA bundle and setting `SSL_CERT_FILE` in the gateway environment).
 </Note>
