@@ -161,7 +161,7 @@ Each tool is also served under its earlier name: `reviews_list`, `reviews_get`, 
 | Tool | Purpose |
 |---|---|
 | `sidecars_fleet_status` | Counts for the whole organization: by status, version and config owner, and how many sidecars are stale. Lists the sidecars that match a filter (status, version, stale, name), problems first. |
-| `sidecars_get` | One sidecar by name or ID: status, version, last error, listeners, and the rules bound to each listener |
+| `sidecars_get` | One sidecar by name or ID: status, version, last error, listeners, and the rules bound to each listener. A listener that a configuration edit added and that could not start makes the status `refused`, and the last error names it. For a listener's latest traffic, use `sessions_list` with `sidecar`, `listener` and `limit: 1`. |
 | `sidecars_effective_config` | The configuration the control plane serves to a sidecar, with its bound rules folded in, and whether the sidecar applied it. Pass `listener` to see one listener. |
 
 <Note>
