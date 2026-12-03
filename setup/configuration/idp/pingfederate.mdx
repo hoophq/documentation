@@ -3,7 +3,7 @@ title: "PingFederate"
 description: "Configure PingFederate as an OpenID Connect identity provider for Hoop."
 ---
 
-Hoop connects to PingFederate over OpenID Connect (OIDC). When a PingFederate OIDC policy releases `email`, `name`, or `groups` at the `/userinfo` endpoint instead of inside the ID token, Hoop fetches the missing claims from `/userinfo` at sign-in and on token refresh.
+Hoop connects to PingFederate over OpenID Connect (OIDC). When a PingFederate OIDC policy omits `email` from the ID token and serves `email`, `name`, and `groups` at the `/userinfo` endpoint instead, Hoop fetches those claims from `/userinfo` at sign-in and on token refresh.
 
 ## Requirements
 

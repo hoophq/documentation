@@ -47,7 +47,7 @@ Authenticate every request with `Authorization: Bearer <scim-token>` and `Conten
 - `GET /api/scim/v2/Users/:id`
 - `POST /api/scim/v2/Users`
 - `PUT /api/scim/v2/Users/:id`
-- `PATCH /api/scim/v2/Users/:id` (path and pathless `PatchOp` `replace`/`add` on `active`, `displayName`, `name`, `externalId`, `userName`, `emails`; value-less `remove` clears `externalId` or `displayName`)
+- `PATCH /api/scim/v2/Users/:id` (path and pathless `PatchOp` `replace`/`add` on `active`, `displayName`, `name`, `externalId`, `userName`, `emails`; path-based `remove` clears `externalId` or `displayName`)
 - `DELETE /api/scim/v2/Users/:id`
 
 <Note>
@@ -60,7 +60,7 @@ Authenticate every request with `Authorization: Bearer <scim-token>` and `Conten
 - `GET /api/scim/v2/Groups/:id`
 - `POST /api/scim/v2/Groups`
 - `PUT /api/scim/v2/Groups/:id`
-- `PATCH /api/scim/v2/Groups/:id` (supports `add`, `replace`, and `remove` on `displayName`, `externalId`, `members`, and `members[value eq "<user-id>"]`)
+- `PATCH /api/scim/v2/Groups/:id` (supports `add`, `replace`, and `remove` on `displayName`, `members`, and `members[value eq "<user-id>"]`)
 - `DELETE /api/scim/v2/Groups/:id`
 
 Group memberships write directly to Hoop's user groups, so sidecar approval rules and access rules see changes immediately. The reserved `sidecar-owners` group name cannot be created or renamed through SCIM (`409 Conflict`).

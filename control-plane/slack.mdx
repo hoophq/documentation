@@ -76,13 +76,23 @@ sequenceDiagram
             "bot_user": {
               "display_name": "Hoop Bot",
               "always_online": true
-            }
+            },
+            "slash_commands": [
+              {
+                "command": "/hoop",
+                "description": "Link your Slack user to Hoop",
+                "usage_hint": "link <code>",
+                "should_escape": false
+              }
+            ]
           },
           "oauth_config": {
             "scopes": {
               "bot": [
                 "chat:write",
                 "chat:write.public",
+                "commands",
+                "im:write",
                 "users:read",
                 "users:read.email"
               ]
@@ -105,6 +115,8 @@ sequenceDiagram
     |-------|-----|
     | `chat:write` | Post and update approval requests, and answer an approver privately |
     | `chat:write.public` | Post to public channels without inviting the bot |
+    | `commands` | Receive the `/hoop link <code>` slash command |
+    | `im:write` | Send direct messages to approvers and sidecar owners |
     | `users:read` | Read the Slack user who clicked |
     | `users:read.email` | Match a Slack user to a hoop user by email |
   </Step>

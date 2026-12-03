@@ -237,8 +237,8 @@ An `approvers.<level>` entry has these keys:
 | `groups` | Who may approve a `human` level. Empty: the administrators (unless `owners: true`) |
 | `owners` | When `true`, the sidecar's configured owners (`sidecar_owners`) may approve a `human` level. With `groups` empty, only the owners approve. Default delivery is Slack DM with no fallback to the organization default channel |
 | `notify` | Delivery override for a static `human` level: `{slack: {delivery: "dm" \| "channel" \| "both"}}` |
-| `all_groups_must_approve` | When `true`, every approver group on the level (including `owners` when set) must approve |
-| `min_approvals` | Minimum number of approver groups that must approve (ignored when `all_groups_must_approve` is `true`, default `1`) |
+| `all_groups_must_approve` | When `true`, every approver group on the level (including `owners` when set) must approve. Cannot be combined with `min_approvals` |
+| `min_approvals` | Minimum number of approver groups that must approve (default `1`). Cannot be combined with `all_groups_must_approve` |
 | `distinct_approvers` | When `true`, each approval group must be approved by a different person (second pair of eyes). Requires `all_groups_must_approve` or `min_approvals >= 2` |
 | `force_groups` | Break-glass groups whose members can force-approve a multi-group review in a single decision |
 | `escalate` | `{after_sec, groups}` (`after_sec` between `60` and `604800`): adds `groups` to an unanswered pending review after the delay and sends their members a Slack direct message |
