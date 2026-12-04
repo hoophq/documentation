@@ -137,20 +137,20 @@ Through a collector's Prometheus exporter the names read `hoop_sidecar_statement
 Every other stage carries `hoop.outcome` as `allow` or `deny`.
 
 ```promql
-# p99 per lane and stage
-histogram_quantile(0.99, sum by (le, hoop_lane, hoop_stage) (rate(hoop_sidecar_statement_duration_seconds_bucket[5m])))
+# p99 per lane, stage and version
+histogram_quantile(0.99, sum by (le, hoop_lane, hoop_stage, service_version) (rate(hoop_sidecar_statement_duration_seconds_bucket[5m])))
 
 # share of a lane's time the Sidecar itself costs
 sum by (hoop_lane) (rate(hoop_sidecar_statement_duration_seconds_sum{hoop_stage="policy"}[5m]))
   / sum by (hoop_lane) (rate(hoop_sidecar_statement_duration_seconds_sum[5m]))
 
-# how long approvals take, median, by how they ended
-histogram_quantile(0.5, sum by (le, hoop_outcome) (rate(hoop_sidecar_statement_duration_seconds_bucket{hoop_stage="review"}[1h])))
+# how long approvals take, median, by how they ended and version
+histogram_quantile(0.5, sum by (le, hoop_outcome, service_version) (rate(hoop_sidecar_statement_duration_seconds_bucket{hoop_stage="review"}[1h])))
 ```
 
 The histogram bucket bounds, in seconds: `0.00005`, `0.0001`, `0.00025`, `0.0005`, `0.001`, `0.0025`, `0.005`, `0.01`, `0.025`, `0.05`, `0.1`, `0.25`, `0.5`, `1`, `2.5`, `5`, `10`, `30`, `60`, `300` and `600`. A local policy stage takes microseconds and lands in the first bucket. A quantile interpolates inside its bucket, so a stage under 50 µs reads between 0 and 50 µs. For its mean, divide `_sum` by `_count`.
 
-Older versions start the bounds at `0.001`. During a rollout, the bounds under 1 ms count only the upgraded Sidecars, so a quantile summed over the fleet is wrong: with equal traffic at 20 µs from old and new versions, p95 reads about 950 µs. Until every Sidecar runs the new bounds, add `service_version` to the `by` clause (a label when the collector turns resource attributes into labels), or read only the bounds from 1 ms up.
+Older versions start the bounds at `0.001`. During a rollout, the bounds under 1 ms count only the upgraded Sidecars, so a quantile summed over versions is wrong: with equal traffic at 20 µs from old and new versions, p95 reads about 950 µs. For this reason the quantile queries above keep `service_version` in the `by` clause. That label exists only when the collector turns resource attributes into labels; without it, read only the bounds from 1 ms up until every Sidecar runs the new bounds.
 
 ### Control Plane handshakes
 
