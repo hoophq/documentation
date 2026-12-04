@@ -19,7 +19,7 @@ The transports are the same as the Sidecar `telemetry` block, so one collector s
 
 ## Configuration
 
-The standard OpenTelemetry variables, with a `HOOP_` prefix. Once `HOOP_OTEL_EXPORTER_OTLP_ENDPOINT` is set, a malformed value in any of them stops startup. While it is unset, the others are not read, except `HOOP_OTEL_LOGS_EXPORTER`.
+The standard OpenTelemetry variables, with a `HOOP_` prefix. Once `HOOP_OTEL_EXPORTER_OTLP_ENDPOINT` is set, a malformed value in any of them stops startup. While it is unset, the others are not read.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -32,7 +32,7 @@ The standard OpenTelemetry variables, with a `HOOP_` prefix. Once `HOOP_OTEL_EXP
 | `HOOP_OTEL_METRIC_EXPORT_INTERVAL` | `60000` | Milliseconds between metric exports. |
 | `HOOP_OTEL_TRACES_SAMPLER` | unset, no spans | A standard sampler: `always_on`, `always_off`, `traceidratio`, `parentbased_always_on`, `parentbased_always_off`, `parentbased_traceidratio`. |
 | `HOOP_OTEL_TRACES_SAMPLER_ARG` | `1` | The ratio of the `traceidratio` samplers, `0` to `1`. |
-| `HOOP_OTEL_LOGS_EXPORTER` | unset, no log records | `otlp` sends the audit log as [log records](#log-records). `none` is the same as unset. It is read even without the endpoint: `otlp` without `HOOP_OTEL_EXPORTER_OTLP_ENDPOINT`, or any other value, stops startup. |
+| `HOOP_OTEL_LOGS_EXPORTER` | unset, no log records | `otlp` sends the audit log as [log records](#log-records). `none` is the same as unset. Any other value stops startup. Without `HOOP_OTEL_EXPORTER_OTLP_ENDPOINT` it is not read, and no log records are sent. |
 | `HOOP_OTEL_SERVICE_NAME` | `hoop-gateway` | `service.name` on every signal. The Control Plane Helm chart sets `hoop-control-plane`. |
 | `HOOP_OTEL_RESOURCE_ATTRIBUTES` | none | `key=value,...` added to every signal, such as `deployment.environment=prod`. |
 
@@ -93,8 +93,8 @@ No metric carries a Sidecar id, an organization id or a URL path: they are unbou
 | `hoop.gateway.db.connections.max` | gauge | the pool cap, `POSTGRES_MAX_OPEN_CONNS` |
 | `hoop.gateway.db.connections.waits` | counter | queries that waited for a free connection |
 | `hoop.gateway.db.connections.wait_duration` | counter, seconds | total time queries waited |
-| `hoop.gateway.audit.records.sent` | counter | audit log records the collector accepted. Only with `HOOP_OTEL_LOGS_EXPORTER=otlp` |
-| `hoop.gateway.audit.records.dropped` | counter | audit log records whose delivery the Control Plane could not confirm: the queue was full, the export failed, or the shutdown deadline came first. Only with `HOOP_OTEL_LOGS_EXPORTER=otlp` |
+| `hoop.gateway.audit.records.sent` | counter | audit log records the collector accepted, in batches it accepted in full. Only with `HOOP_OTEL_LOGS_EXPORTER=otlp` |
+| `hoop.gateway.audit.records.dropped` | counter | audit log records whose delivery the Control Plane could not confirm: the queue was full, the export failed, the collector rejected part of the batch, or the shutdown deadline came first. Only with `HOOP_OTEL_LOGS_EXPORTER=otlp` |
 | `http.server.request.duration` | histogram, seconds | `http.route` (the route template, such as `/api/sidecars/:id`), `http.request.method`, `http.response.status_code` |
 
 `hoop.outcome` on a **handshake** is the answer the Sidecar got:
@@ -155,7 +155,7 @@ Each record has the event name `hoop.gateway.audit` and the body `security_audit
 
 A record never carries the request payload, not even redacted, the error text, the raw path, the client IP, or the actor's email and name as separate fields. The audit log in the Control Plane database keeps those.
 
-The export is best effort. The database is the record of truth; the collector gets a copy for alerting. A record waits in a queue of 2048 records and goes out in a batch of up to 512 records, about one second after it is written. When the queue is full, the oldest record is dropped. A batch the collector refuses is dropped and not sent again. Every dropped record is counted in `hoop.gateway.audit.records.dropped`. "Dropped" means the Control Plane could not confirm the delivery in time: a batch cut at the shutdown deadline is counted, and the collector can still receive it late. To find a gap, compare `hoop.audit.id` on the collector with the ids in the audit log.
+The export is best effort. The database is the record of truth; the collector gets a copy for alerting. A record waits in a queue of 2048 records and goes out in a batch of up to 512 records, about one second after it is written. When the queue is full, the oldest record is dropped. A batch the collector refuses is dropped and not sent again. Every dropped record is counted in `hoop.gateway.audit.records.dropped`, except a row written at the end of a [shutdown](#when-the-collector-is-down). "Dropped" means the Control Plane could not confirm the delivery in time: a batch cut at the shutdown deadline is counted, and the collector can still receive it late. A batch the collector accepts in part (an OTLP partial success) is counted as dropped in full, because the OpenTelemetry exporter does not tell the Control Plane how many records the collector kept. To find a gap, compare `hoop.audit.id` on the collector with the ids in the audit log.
 
 Log records are off unless you set `HOOP_OTEL_LOGS_EXPORTER`. They are a new place where audit data leaves the process, as the Sidecar's `events` are.
 
@@ -192,7 +192,7 @@ When the Control Plane is down it reports nothing. Its Sidecars do: `hoop.sideca
 
 Nothing changes for Sidecars or users. Exports fail and requests are unaffected. An audit log row is still written to the database, and the request does not wait for the collector. The Control Plane log gets one warning per 30 seconds per distinct failure, such as `telemetry: metrics export failed: http 401 Unauthorized; the collector has the details`. The warning names only the signal (`metrics`, `traces` or `logs`) and the failure class: `timeout`, `connection`, `http <code>`, `grpc <code>` or `export error`. It never prints the endpoint URL or the collector's answer, which can carry a key; the collector's own log has the details.
 
-On shutdown the Control Plane flushes once, bounded by three seconds. The log records go first, then the spans, then the metrics, and each gets an equal share of the time; a signal that ends early leaves its time to the next. An export still in flight at the end of the log records' share is cancelled. Records not delivered by then are counted as dropped, and the last metrics export carries that count. A fatal startup error after the export starts flushes too, with the same bound, before the process exits.
+On shutdown the Control Plane flushes once, bounded by three seconds. The log records go first, then the spans, then the metrics, and each gets an equal share of the time; a signal that ends early leaves its time to the next. An export still in flight at the end of the log records' share is cancelled. Records not delivered by then are counted as dropped, and the last metrics export carries that count. An audit log row written after the flush starts is not sent. It is counted as dropped if it is written before the last metrics are collected. A row written after that is not counted: compare `hoop.audit.id` with the audit log to find it. A fatal startup error after the export starts flushes too, with the same bound, before the process exits.
 
 ---
 
