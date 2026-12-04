@@ -123,18 +123,48 @@ With `HOOP_OTEL_TRACES_SAMPLER` set, each handshake is a `sidecar handshake` spa
 In PromQL:
 
 ```promql
-# handshakes are failing on the Control Plane
-sum(rate(hoop_gateway_sidecar_handshakes_total{hoop_outcome="error"}[5m])) > 0
+# failing handshakes, including revoked or invalid Sidecar tokens
+sum by (hoop_outcome) (
+    (increase(hoop_gateway_sidecar_handshakes_total{hoop_outcome=~"error|rejected"}[5m]) > 0)
+  or
+    (
+        (hoop_gateway_sidecar_handshakes_total{hoop_outcome=~"error|rejected"} > 0)
+      unless
+        hoop_gateway_sidecar_handshakes_total{hoop_outcome=~"error|rejected"} offset 5m
+    )
+)
 
 # p99 handshake latency, per replica
 histogram_quantile(0.99, sum by (le, service_instance_id) (rate(hoop_gateway_sidecar_handshake_duration_seconds_bucket[5m])))
 
 # batches refused with 503: the Control Plane is behind on events, or uploads are slow
-sum(rate(hoop_gateway_session_events_batches_total{hoop_outcome="shed"}[5m])) > 0
+sum (
+    (increase(hoop_gateway_session_events_batches_total{hoop_outcome="shed"}[5m]) > 0)
+  or
+    (
+        (hoop_gateway_session_events_batches_total{hoop_outcome="shed"} > 0)
+      unless
+        hoop_gateway_session_events_batches_total{hoop_outcome="shed"} offset 5m
+    )
+)
 
 # queries wait for a database connection: the pool is too small for the load
-sum by (service_instance_id) (rate(hoop_gateway_db_connections_waits_total[5m])) > 0
+sum by (service_instance_id) (
+    (increase(hoop_gateway_db_connections_waits_total[5m]) > 0)
+  or
+    (
+        (hoop_gateway_db_connections_waits_total > 0)
+      unless
+        hoop_gateway_db_connections_waits_total offset 5m
+    )
+)
 ```
+
+The counter rules read each series as `(increase(X[W]) > 0) or ((X > 0) unless X offset W)`, then aggregate. An OpenTelemetry counter can first appear already above zero, so `rate(X[W]) > 0` can miss an event that has no earlier sample. The second half catches that series. `increase()` handles a counter drop it can see in the window, such as a process that restarts under the same `service.instance.id`. A Sidecar keeps its `service.instance.id` across restarts; the Control Plane takes a new one per process.
+
+The rules have two limits. A restart whose first failure has the value the old process last exported (1 after 1) reads as no change, so the alert waits for the next failure. A Prometheus with no history fires once on a counter that failed before.
+
+The Envoy compose stack carries these rules with tests, for handshakes that fail or are rejected and for batches shed: [`deploy/docker-compose/envoy-stack/telemetry/alerts.yml`](https://github.com/hoophq/hoop/blob/main/deploy/docker-compose/envoy-stack/telemetry/alerts.yml).
 
 The two per-replica queries need `service_instance_id` as a label. The collector's Prometheus exporter adds it with `resource_to_telemetry_conversion: {enabled: true}`, as in the [Sidecar's collector example](/setup/configuration/hoop-sidecar/telemetry#a-local-collector).
 

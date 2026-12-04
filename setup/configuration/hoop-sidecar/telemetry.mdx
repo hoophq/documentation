@@ -233,14 +233,38 @@ Alerts live in your backend. Four worth having, in PromQL:
 sum by (hoop_lane) (rate(hoop_sidecar_statements_total{hoop_verdict="deny"}[5m])) * 60 > 10
 
 # the analyzer is failing: statements left unscored (allowed under fail_open)
-sum by (hoop_analyzer) (rate(hoop_sidecar_analyzer_request_duration_seconds_count{hoop_analyzer_kind="classify",hoop_outcome!="ok"}[5m])) > 0
+sum by (hoop_analyzer) (
+    (increase(hoop_sidecar_analyzer_request_duration_seconds_count{hoop_analyzer_kind="classify",hoop_outcome!="ok"}[5m]) > 0)
+  or
+    (
+        (hoop_sidecar_analyzer_request_duration_seconds_count{hoop_analyzer_kind="classify",hoop_outcome!="ok"} > 0)
+      unless
+        hoop_sidecar_analyzer_request_duration_seconds_count{hoop_analyzer_kind="classify",hoop_outcome!="ok"} offset 5m
+    )
+)
 
 # the audit trail is dropping records
-rate(hoop_sidecar_audit_errors_total[5m]) > 0
+  (increase(hoop_sidecar_audit_errors_total[5m]) > 0)
+or
+  ((hoop_sidecar_audit_errors_total > 0) unless hoop_sidecar_audit_errors_total offset 5m)
 
 # the Control Plane is not answering, seen from the fleet
-sum by (hoop_outcome) (rate(hoop_sidecar_control_plane_handshakes_total{hoop_outcome!="ok"}[5m])) > 0
+sum by (hoop_outcome) (
+    (increase(hoop_sidecar_control_plane_handshakes_total{hoop_outcome!="ok"}[5m]) > 0)
+  or
+    (
+        (hoop_sidecar_control_plane_handshakes_total{hoop_outcome!="ok"} > 0)
+      unless
+        hoop_sidecar_control_plane_handshakes_total{hoop_outcome!="ok"} offset 5m
+    )
+)
 ```
+
+The last three rules read each series as `(increase(X[W]) > 0) or ((X > 0) unless X offset W)`, then aggregate. An OpenTelemetry counter can first appear already above zero, so `rate(X[W]) > 0` can miss an event that has no earlier sample. The second half catches that series. `increase()` handles a counter drop it can see in the window, such as a restart: a Sidecar keeps its `service.instance.id` across restarts, so its counters start again on the same labels.
+
+The rules have two limits. A restart whose first failure has the value the old process last exported (1 after 1) reads as no change, so the alert waits for the next failure. A Prometheus with no history fires once on a counter that failed before.
+
+The Envoy compose stack carries the fleet rule with tests: [`deploy/docker-compose/envoy-stack/telemetry/alerts.yml`](https://github.com/hoophq/hoop/blob/main/deploy/docker-compose/envoy-stack/telemetry/alerts.yml).
 
 And on the log records, a `violation` burst for one `hoop.principal`, which no metric can express because the principal is only on the record.
 
