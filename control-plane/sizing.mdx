@@ -1,0 +1,62 @@
+---
+title: "Sizing"
+description: "Measured Control Plane size for a Sidecar fleet: replicas, CPU, memory, database, start-up, and how fast fleet changes land."
+---
+
+Hoop measured these numbers in a load test. Each row is a configuration that ran, not a projection. Use them as a starting point, and watch your own [telemetry](/control-plane/telemetry).
+
+## Measured sizes
+
+Release 1.332.2, Control Plane and Sidecars. Test run of 2026-12-01.
+
+| Sidecars | Replicas | CPU / memory per replica | Database | `POSTGRES_MAX_OPEN_CONNS` against `max_connections` | Handshakes/s | Sessions/s per replica, session events on |
+|---|---|---|---|---|---|---|
+| 3,000 | 1 | Limit 1 CPU / 1 GiB. Used 0.85–1.02 CPU, peak 758 MiB | PostgreSQL 16, 4 vCPU, 16 GB. CPU 31–42% | 50 (the default) × 1 replica, against 500. Peak 52 connections | About 55 | About 73 |
+
+- **The replica ran at its 1 CPU limit** for the whole run, about 110 minutes with traffic. It did not restart. No `/api/healthz` or `/api/serverinfo` probe failed, and no request through a Sidecar failed.
+- **Sessions/s.** Each request opened a new connection, so a new session. At about 137 sessions/s the probes and requests still passed, but the database ran fewer transactions per second (1,020 against 1,450 at 73). The test did not read the Sidecars' event queues on this release. It does not show if every event arrived on time.
+- **Handshakes/s.** Each Sidecar repeats its handshake about once a minute. The rate was counted at the database in an earlier run with 3,000 Sidecars of release 1.305.0.
+- **Other fleet sizes.** The test ran 500 Sidecars on 1 and 5 replicas, and 3,000 on 1 replica. No row for 1,000, 2,600 or 5,000 Sidecars is given. Five replicas with 500 Sidecars (release 1.309.1 with the session read fix of 1.309.2) held about 600 requests per second with session events on.
+
+### Database connections
+
+Each replica opens at most `POSTGRES_MAX_OPEN_CONNS` connections. Keep replicas × the cap below `max_connections` minus the reserved slots. The chart can compute the cap for you: see [Database Connections](/control-plane/deployment/kubernetes#database-connections).
+
+The cap keeps an API burst from taking every database connection. On an earlier release, with 5 replicas and no cap, 3,000 Sidecar updates at concurrency 100 reached the 500 connections: 17 updates failed, and 2 Sidecar handshakes failed to authenticate. On 1.332.2, with 1 replica and the default cap of 50, a similar burst had no errors and the database stayed at 52 connections or less.
+
+### Sidecars
+
+Size each Sidecar from its own table: [Sidecar sizing](/setup/configuration/hoop-sidecar/config-file#sizing). **Set `max_conns` on every listener.** It turns an overload into refused connections instead of an OOM kill and a restart loop. In this test, at these rates, each Sidecar used about 16 MiB and less than 2 mCPU.
+
+## Start-up
+
+- **Upgrade to 1.332.2 under 3,000 running Sidecars** (6,000 registered, one replica, `Recreate`): the API was unreachable for 18 s. `/api/healthz` answered 29 s after the image change. In the next 10 minutes: no Control Plane restart, no Sidecar restart, no error log line. After 10 minutes, all 3,000 Sidecars had applied their configuration. In the last 5 of those minutes, with traffic, the replica used 0.95 CPU and at most 292 MiB.
+- **Restart and upgrade on an earlier release** (1.309.1 with the session read fix of 1.309.2, one replica, 6,000 Sidecars in the database): all 3,000 running Sidecars completed a handshake again within 98 s, both times. In the 8 to 10 minutes after, the replica used 0.42–0.57 CPU and at most 516 MiB, and the database at most 28 connections.
+- Not measured yet: start-up with a larger database, and start-up with more than one replica.
+
+## Fleet changes
+
+- **Create.** Creations in one organization run one at a time. 1,000 creations at concurrency 100 waited 16 s at p50 and 18 s at most, 6 per second. Keep Terraform `-parallelism` at 100 or less for creation: then no creation waits past a 30 s load balancer timeout. Measured on release 1.305.0 with the database index that ships from 1.309.4.
+- **Update.** 3,000 Sidecar updates with 48 listeners each, at concurrency 100, on one replica: 95 s, p50 2.8 s, at most 9.2 s, no errors.
+- **One new listener on the whole fleet.** Four add and remove cycles on 3,000 Sidecars. The updates took 38–52 s at concurrency 100. Every Sidecar applied the change 141–165 s after the last update (p50 77–92 s). From the first update to the last Sidecar: at most 3 min 37 s. After each add, the new ports answered on all 3,000 pods; after each remove, they refused.
+- **Terraform** with local state applied about 1.1 changes per second at parallelism 10 and at 100: 3,000 Sidecar updates took 45–48 minutes (release 1.309.5). Terraform's state file write set that rate, not the Control Plane.
+- **Sidecar upgrade.** Setting the 1.332.2 image on 3,000 Deployments took 246 s. All pods were Ready after 19 minutes. The Control Plane did not restart.
+- **Sidecars page.** With 6,000 Sidecars, `GET /api/sidecars` took 5–10 s and some calls passed the probe's 10 s timeout. The Sidecars themselves were not affected.
+
+## Test setup
+
+- **Cluster:** GKE. 3,000 pods, one per namespace. Each pod runs a Sidecar and a load generator. Each Sidecar has three listeners (PostgreSQL, MySQL, HTTP) with guardrail and masking rules, and authenticates with its namespace service account. 3,000 more Sidecars are registered without pods, 48 listeners each.
+- **Control Plane:** one replica from the Helm chart. Requests 256m / 512Mi, limits 1 CPU / 1 GiB. `POSTGRES_MAX_OPEN_CONNS` not set (50).
+- **Database:** Cloud SQL for PostgreSQL 16, `db-custom-4-16384` (4 vCPU, 16 GB), `max_connections` 500.
+- **Traffic:** each pod sends 0.01, then 0.02, requests per second per listener. 20% go straight to the upstream, as a baseline. Clients close a database connection after 30 s.
+- **Measures:** Control Plane CPU and memory per container. Database CPU, connections, transactions per second and heaviest statements. Probes to `/api/healthz`, `/api/serverinfo` and `/api/sidecars` from inside the cluster. The configuration revision each Sidecar reports, read every 10 s.
+
+### Run it again
+
+The test rig is private. Hoop runs it again on request: contact support. To run your own:
+
+1. Deploy the Control Plane at the release under test, with the size and database tier above.
+2. Register the Sidecars with Terraform and start one pod for each.
+3. Turn on session events. Set a fixed request rate per listener per pod. Hold each step 7 minutes and read the last 4.
+4. Stop at the first step where the Control Plane restarts, most probes fail, or the Sidecar event queues do not drain.
+5. For a fleet change, update every Sidecar at concurrency 100. Then read each Sidecar's applied revision until all report the new one.
