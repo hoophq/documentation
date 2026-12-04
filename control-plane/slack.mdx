@@ -76,13 +76,23 @@ sequenceDiagram
             "bot_user": {
               "display_name": "Hoop Bot",
               "always_online": true
-            }
+            },
+            "slash_commands": [
+              {
+                "command": "/hoop",
+                "description": "Link your Slack user to Hoop",
+                "usage_hint": "link <code>",
+                "should_escape": false
+              }
+            ]
           },
           "oauth_config": {
             "scopes": {
               "bot": [
                 "chat:write",
                 "chat:write.public",
+                "commands",
+                "im:write",
                 "users:read",
                 "users:read.email"
               ]
@@ -105,6 +115,8 @@ sequenceDiagram
     |-------|-----|
     | `chat:write` | Post and update approval requests, and answer an approver privately |
     | `chat:write.public` | Post to public channels without inviting the bot |
+    | `commands` | Receive the `/hoop link <code>` slash command |
+    | `im:write` | Send direct messages to approvers and sidecar owners |
     | `users:read` | Read the Slack user who clicked |
     | `users:read.email` | Match a Slack user to a hoop user by email |
   </Step>
@@ -157,7 +169,13 @@ An approver needs a hoop user: they log in once, or an admin adds them on **Sett
 Microsoft Entra ID sends group IDs (GUIDs) by default, not names. Name those IDs on the rule, or configure Entra to send group names.
 </Warning>
 
-If an approver's Slack email differs from their hoop email, set their **Slack ID** on **Settings** → **Users**. To copy it in Slack: open the person's profile → **⋮** → **Copy member ID** (`U…`).
+### Linking Slack users
+
+You can link a Hoop user to their Slack ID in three ways:
+
+- **Automatic email lookup:** enable **Automatically link Slack users by email** in **Settings** → **Slack** → **Configurations** (default off). At OIDC or SAML login (and before first login when sending a sidecar owner DM), Hoop looks up the matching active, non-guest, confirmed-email member in your Slack workspace using `users:read.email`.
+- **Self-service connect code:** whenever Slack is configured, users without a Slack ID click **Connect Slack** in the user menu and send `/hoop link <code>` to the Hoop bot in Slack. Works even when Slack and identity provider emails differ.
+- **Manual:** set the **Slack ID** on **Settings** → **Users**. To copy it in Slack: open the person's profile → **⋮** → **Copy member ID** (`U…`).
 
 ---
 
@@ -165,8 +183,10 @@ If an approver's Slack email differs from their hoop email, set their **Slack ID
 
 Go to **AI Analyzer** and open the rule. Set a risk level to **Hold for approval**. In the level's **Approver** card, under **Who approves**, select **Human**. Then set **How approval is done**; a save refuses a person level without it:
 
-- **By groups**: pick the groups. The list shows every group of the organization. One approval from any of them releases the statement.
+- **By groups**: pick the groups, or turn on **Sidecar owners can approve** to include the sidecar's configured owners (`GET`/`PUT /api/sidecars/{nameOrID}/owners` or the **Owners** row on the Sidecar page). Optionally choose **Direct message** delivery, require **All groups must approve** or a **Minimum approvals** count, toggle **Require distinct approvers** (second pair of eyes), add **Break-glass override groups** (`force_groups`, force-approved in the Web UI or Approvals API), and configure **Escalation** to add backup groups by DM after a delay.
 - **AI Decides**: the AI picks the groups from **Candidate Groups**, where none selected means every group. The **Slack** row under **Notify** sends the request as a direct message, to channels, or both. With it off, Slack gets the request as it does under **By groups**.
+
+When a level enables **Sidecar owners can approve**, Hoop sends direct messages to matched owners by default (and looks up unmatched owners by email when **Automatically link Slack users by email** is enabled in Slack settings). It never falls back to the organization fallback channel. If the listener also names Slack channels, those channels receive a one-line notice without the statement or approve buttons.
 
 A level whose approver is **AI agent** files no approval request, so nothing reaches Slack.
 
@@ -253,6 +273,7 @@ hoop checks a click in this order and answers with the first check that fails. *
 | `approval request not found` | The approval request no longer exists | Nothing to do |
 | `This approval request expired. Nothing was released; running the statement again files a new approval request.` | The approval request passed its [time limit](/setup/configuration/hoop-sidecar/risk-analysis#time-limits) | Nothing to approve. Running the statement again files a new approval request |
 | `You cannot approve or reject this approval request` | None of the user's groups is on the approval request | Add the user to one of the approval request's groups |
+| `a different approver is required for each approval group` | The rule sets `distinct_approvers` and this user already approved one of the required groups | A second distinct approver must approve the remaining group |
 | Any other text | An internal error, shown as it came | Check the Control Plane log |
 
 ---

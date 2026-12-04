@@ -232,6 +232,29 @@ The denial message never quotes the value it found.
 
 Patterns match the NORMALIZED path, so `/users/12345/orders/98765` arrives as `/users/*/orders/*` and one rule replaces a regex per endpoint. A trailing `/**` matches the path itself and anything under it, and a `*` segment before it stays a wildcard: `/api/v1/namespaces/*/secrets/**` covers the collection in every namespace and every secret in it. Dot and empty segments resolve first, so `/x/../admin/users` matches `/admin/**`: see [Dot and empty segments](/setup/configuration/hoop-sidecar/protocols/http#dot-and-empty-segments). `methods` narrows the rule; leave it out to cover every method.
 
+A `*` stands for one whole segment, and `**` only as the trailing `/**`. A gRPC method is `/package.Service/Method`, so the service name is one segment. These forms are refused, because a rule holding one would deny nothing it was written for:
+
+- a segment that mixes `*` with other text, such as `/repro.v1.*/Upload` or `/api/v1*/users`. On an HTTP listener, the exception is `*.` and an extension of one to five letters: the Sidecar writes `/reports/12345.pdf` as `/reports/*.pdf`, so `/reports/*.pdf` is a working pattern. A gRPC or Spanner listener keeps the method path as the client sent it, so `*` inside a segment is no wildcard there: `/*.Alpha/Upload` matches only a method path that holds that literal `*`, and it is refused as a literal `*` beside text is on an HTTP listener;
+- a `**` that does not end the pattern;
+- an empty segment, such as `/api//users`: the path arrives with it resolved;
+- in an analyzer trigger and in `match_ignore`, a `.` or `..` segment: they read only the resolved path.
+
+A config file and `--validate` refuse such a pattern, and the Control Plane refuses it when the rule is saved, with `resource "/repro.v1.*/Upload" matches no request as written`. Write `/repro.v1.Alpha/*` or `/api/v1/**` instead. The same check covers the `resources` of an `http_header` rule, the same rules in `rule_library`, an analyzer trigger's `resources` with its `any` and `exclude` items, and `match_ignore`.
+
+The patterns in `resources` are alternatives. `rule_library` serves every listener, so it keeps a `*.ext` pattern, and a library rule keeps every pattern on every listener. The Sidecar logs a warning for each pattern the listener's check refuses in a guardrail written for it, such as `*.ext` on a gRPC or Spanner listener.
+
+In a rule, `.` and `..` segments stay legal. So does an empty segment beside one, or beside a `*` or `/**` that can stand for one: a rule also matches the path before its dot segments resolve, and that path keeps `//`. For example, `/admin//**` matches `/admin//../public`. `""` and `//` match the root, as `/` does. A path segment that holds a literal `*` beside other text, other than the normalized form, can no longer be named in a rule.
+
+<Note>
+A configuration the Control Plane serves is not refused for such a pattern. The Control Plane checks on save, so it can serve a configuration it stored before this check. The Sidecar runs every pattern of that configuration as an older Sidecar did, and logs one warning for each at startup and once for each new configuration. Nothing is left out: the check also refuses `/api/v1*/users`, which still matches a request whose path holds that literal `*`, so a rule an older Sidecar enforced keeps enforcing.
+
+OpenShell profile rules get the same split, decided by who named the profiles. Inline `openshell.profiles` or an `openshell.profiles_file` reference in a config file, and the `hoop start openshell` config, are refused when the OpenShell engine starts; the error names the profile, the rule and the pattern. Inline `openshell.profiles` or an `openshell.profiles_file` reference in a configuration the Control Plane serves load as before, with one warning for each such pattern at start, and once per file content when the Sidecar reloads the profiles file. When the Control Plane hands the configuration to the config file, or takes it back, the profiles file follows the new owner at its next reload: after a handover to the file, an edit that adds such a pattern is refused and the running profiles stay. The Control Plane does not check OpenShell profiles when they are saved.
+</Note>
+
+<Warning>
+An older Sidecar loaded such a pattern. After you upgrade, fix each pattern the Sidecar log names, before you save the configuration again: the Control Plane refuses a save that holds one. See [Upgrading](/control-plane/connect-sidecar#upgrading).
+</Warning>
+
 ### http_status
 
 ```yaml

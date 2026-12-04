@@ -1,0 +1,84 @@
+---
+title: "SCIM 2.0 Provisioning"
+description: "Synchronize users and groups into Hoop in the background using SCIM 2.0."
+---
+
+Hoop exposes a standard **SCIM 2.0** (RFC 7643 and RFC 7644) provisioning receiver under `/api/scim/v2`. Identity providers with outbound SCIM provisioning (PingFederate, Okta, Microsoft Entra ID) or your own automation can create users, update profiles, manage group memberships, and deactivate users before their first login.
+
+SCIM stays inactive for an organization until an administrator creates a SCIM bearer token. Any request to `/api/scim/v2/*` without a valid token returns `401 Unauthorized`.
+
+## Manage the SCIM Bearer Token
+
+Each organization has at most one active SCIM bearer token. Hoop stores only its SHA-256 hash; the plaintext token (`hscim_...`) is returned once when created or rotated.
+
+| Endpoint | Method | Role | Description |
+| --- | --- | --- | --- |
+| `/api/scim/token` | `GET` | Admin | Returns whether a token is configured, the SCIM base URL, and timestamps |
+| `/api/scim/token` | `POST` | Admin | Creates a new token (or rotates the existing one) and returns the plaintext token once |
+| `/api/scim/token` | `DELETE` | Admin | Revokes the active token and immediately disables SCIM requests |
+
+```bash
+curl -X POST https://hoop.example.com/api/scim/token \
+  -H "Authorization: Bearer <admin-token>"
+```
+
+```json
+{
+  "token": "hscim_...",
+  "scim_base_url": "https://hoop.example.com/api/scim/v2",
+  "created_at": "2026-01-15T10:00:00Z",
+  "rotated_at": "2026-01-15T10:00:00Z"
+}
+```
+
+## Supported SCIM 2.0 Endpoints
+
+Authenticate every request with `Authorization: Bearer <scim-token>` and `Content-Type: application/scim+json`.
+
+### Discovery
+
+- `GET /api/scim/v2/ServiceProviderConfig`
+- `GET /api/scim/v2/ResourceTypes`
+- `GET /api/scim/v2/Schemas`
+
+### Users
+
+- `GET /api/scim/v2/Users` (supports `startIndex`, `count`, and `eq` filters on `userName`, `emails.value`, and `externalId`)
+- `GET /api/scim/v2/Users/:id`
+- `POST /api/scim/v2/Users`
+- `PUT /api/scim/v2/Users/:id`
+- `PATCH /api/scim/v2/Users/:id` (path and pathless `PatchOp` `replace`/`add` on `active`, `displayName`, `name`, `externalId`, `userName`, `emails`; path-based `remove` clears `externalId` or `displayName`)
+- `DELETE /api/scim/v2/Users/:id`
+
+<Note>
+  **Email adoption, uniqueness, and safe deletes.** If a user with the same email already exists in Hoop, `POST /Users` adopts that user row instead of creating a duplicate. Updating a user's email via `PUT` or `PATCH` to an email held by another user returns `409 Conflict`. When a SCIM-provisioned user later signs in with OIDC, Hoop adopts the same row by email and records their IdP `sub`. `DELETE /Users/:id` marks the user `inactive` rather than deleting audit history.
+</Note>
+
+### Groups
+
+- `GET /api/scim/v2/Groups` (supports `startIndex`, `count`, and `eq` filters on `displayName` and `externalId`)
+- `GET /api/scim/v2/Groups/:id`
+- `POST /api/scim/v2/Groups`
+- `PUT /api/scim/v2/Groups/:id`
+- `PATCH /api/scim/v2/Groups/:id` (supports `add`, `replace`, and `remove` on `displayName`, `members`, and `members[value eq "<user-id>"]`)
+- `DELETE /api/scim/v2/Groups/:id`
+
+Group memberships write directly to Hoop's user groups, so sidecar approval rules and access rules see changes immediately. The reserved `sidecar-owners` group name cannot be created or renamed through SCIM (`409 Conflict`).
+
+```bash
+# Create a user
+curl -X POST https://hoop.example.com/api/scim/v2/Users \
+  -H "Authorization: Bearer $SCIM_TOKEN" \
+  -H "Content-Type: application/scim+json" \
+  -d '{"externalId":"dir-101","userName":"ana@company.com","displayName":"Ana","active":true}'
+
+# Create a group with members
+curl -X POST https://hoop.example.com/api/scim/v2/Groups \
+  -H "Authorization: Bearer $SCIM_TOKEN" \
+  -H "Content-Type: application/scim+json" \
+  -d '{"externalId":"grp-leads","displayName":"desk-leads","members":[{"value":"<user-id>"}]}'
+```
+
+<Warning>
+  If OIDC login also synchronizes a `groups` claim from your identity provider, each user's next login replaces their groups with the claim sent by the provider. Keep the group sets aligned, or omit the OIDC `groups` scope when SCIM is your sole source of truth for groups.
+</Warning>

@@ -1,0 +1,60 @@
+---
+title: "PingFederate"
+description: "Configure PingFederate as an OpenID Connect identity provider for Hoop."
+---
+
+Hoop connects to PingFederate over OpenID Connect (OIDC). When a PingFederate OIDC policy omits `email` from the ID token and serves `email`, `name`, and `groups` at the `/userinfo` endpoint instead, Hoop fetches those claims from `/userinfo` at sign-in and on token refresh.
+
+## Requirements
+
+- Administrator access to PingFederate
+- `API_URL`, the public base URL of your Hoop gateway or Control Plane
+
+## PingFederate Configuration
+
+<Steps titleSize="h3">
+  <Step title="Create an OAuth client">
+    Create an OAuth client in PingFederate with these settings:
+
+    - **Client Authentication:** Client Secret
+    - **Allowed Grant Types:** Authorization Code, Refresh Token
+    - **Redirect URI:** `{API_URL}/api/callback`
+    - **Scopes:** `openid`, `profile`, `email`, and your groups scope (for example `groups`)
+    - **Bypass Approval Page:** enable for internal corporate deployments so users are not prompted to uncheck `email` or `groups`
+  </Step>
+  <Step title="Configure the OpenID Connect policy">
+    Attach an OpenID Connect policy to the client and fulfill these attributes in its contract:
+
+    - `sub`: unique, stable user identifier
+    - `email`: user email address (required; Hoop refuses a sign-in with an empty email)
+    - `name`: user display name
+    - `groups`: multi-valued list of group names
+
+    You can release `email`, `name`, and `groups` either in the ID token or through the `/userinfo` endpoint. Claims already present in the ID token take precedence over `/userinfo`.
+  </Step>
+  <Step title="Collect the credentials">
+    Copy the **Client ID**, **Client Secret**, and the PingFederate **Issuer URL** (the base URL serving `/.well-known/openid-configuration`).
+  </Step>
+</Steps>
+
+## Configure Hoop
+
+Open **Settings** → **Authentication** in the Hoop web app, select **PingFederate** as the provider, and enter:
+
+- **Issuer URL:** your PingFederate issuer URL
+- **Client ID** and **Client Secret**
+- **Custom Scopes:** include your groups scope if required by PingFederate (for example `groups`)
+- **Groups Claim:** the claim name that holds user groups (defaults to `groups`)
+- **Admin Role Name:** the group name whose members become Hoop administrators
+
+<Warning>
+  Before saving an OIDC configuration over local authentication, generate a **Rollout API key** under **Advanced** (or make sure your admin email exists in PingFederate with your **Admin Role Name** group and the `groups` scope enabled). Switching to OIDC invalidates local tokens; if you lose admin access, use the rollout API key or see [Troubleshooting](/setup/configuration/idp/get-started#troubleshooting).
+</Warning>
+
+<Note>
+  If your PingFederate instance uses a private or self-signed TLS certificate, make sure the gateway trusts that CA (for example by mounting your CA bundle and setting `SSL_CERT_FILE` in the gateway environment).
+</Note>
+
+<Tip>
+  To keep users and groups synchronized between logins without waiting for a user to sign in, combine PingFederate OIDC with [SCIM 2.0 Provisioning](/setup/configuration/idp/scim).
+</Tip>
