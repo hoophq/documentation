@@ -182,6 +182,22 @@
                 ]
               },
               "control-plane/slack",
+              {
+                "group": "Identity Providers",
+                "pages": [
+                  "setup/configuration/idp/get-started",
+                  "setup/configuration/idp/pingfederate",
+                  "setup/configuration/idp/scim",
+                  "setup/configuration/idp/okta",
+                  "setup/configuration/idp/azure",
+                  "setup/configuration/idp/google",
+                  "setup/configuration/idp/auth0",
+                  "setup/configuration/idp/keycloak",
+                  "setup/configuration/idp/aws-cognito",
+                  "setup/configuration/idp/jumpcloud",
+                  "setup/configuration/idp/onelogin"
+                ]
+              },
               "control-plane/telemetry"
             ]
           }
@@ -384,7 +400,9 @@
                       "setup/configuration/idp/jumpcloud",
                       "setup/configuration/idp/aws-cognito",
                       "setup/configuration/idp/onelogin",
-                      "setup/configuration/idp/keycloak"
+                      "setup/configuration/idp/keycloak",
+                      "setup/configuration/idp/pingfederate",
+                      "setup/configuration/idp/scim"
                     ]
                   }
                 ]
