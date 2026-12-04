@@ -19,11 +19,11 @@ The transports are the same as the Sidecar `telemetry` block, so one collector s
 
 ## Configuration
 
-The standard OpenTelemetry variables, with a `HOOP_` prefix. Once `HOOP_OTEL_EXPORTER_OTLP_ENDPOINT` is set, a malformed value in any of them stops startup. While it is unset, the others are not read.
+The standard OpenTelemetry variables, with a `HOOP_` prefix. While `HOOP_OTEL_EXPORTER_OTLP_ENDPOINT` is unset, the others are not read. A malformed value does not stop the Control Plane: it logs a warning that names the variable and treats the value as unset, as the OpenTelemetry specification says. A malformed endpoint turns the export off. If the export cannot start, the Control Plane logs a warning and runs without it.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `HOOP_OTEL_EXPORTER_OTLP_ENDPOINT` | unset, export off | A URL, such as `http://otel-collector:4317`. For `grpc`, `host:port` also works, the form the Sidecar block uses. An `http://` URL sends in the clear. A URL without a port uses 80 or 443. A URL with a user, a password, a query or a fragment stops startup: put credentials in `HOOP_OTEL_EXPORTER_OTLP_HEADERS`. |
+| `HOOP_OTEL_EXPORTER_OTLP_ENDPOINT` | unset, export off | A URL, such as `http://otel-collector:4317`. For `grpc`, `host:port` also works, the form the Sidecar block uses. An `http://` URL sends in the clear. A URL without a port uses 80 or 443. A port that is not a number from 1 to 65535 turns the export off. A URL with a user, a password, a query or a fragment turns the export off too: put credentials in `HOOP_OTEL_EXPORTER_OTLP_HEADERS`. |
 | `HOOP_OTEL_EXPORTER_OTLP_PROTOCOL` | `grpc` | `grpc` or `http/protobuf` (`http` is the same). `http/protobuf` needs a URL and posts to `<endpoint path>/v1/metrics`, `/v1/traces` and `/v1/logs`. |
 | `HOOP_OTEL_EXPORTER_OTLP_HEADERS` | none | `key=value,key2=value2`, values URL-encoded. Sent on every export: an `authorization` header for a vendor endpoint. |
 | `HOOP_OTEL_EXPORTER_OTLP_INSECURE` | `false` | `true` sends a `host:port` endpoint in the clear, for a collector in the same pod. A URL's scheme decides for itself: `http://` is in the clear, `https://` never is. |
@@ -32,7 +32,7 @@ The standard OpenTelemetry variables, with a `HOOP_` prefix. Once `HOOP_OTEL_EXP
 | `HOOP_OTEL_METRIC_EXPORT_INTERVAL` | `60000` | Milliseconds between metric exports. |
 | `HOOP_OTEL_TRACES_SAMPLER` | unset, no spans | A standard sampler: `always_on`, `always_off`, `traceidratio`, `parentbased_always_on`, `parentbased_always_off`, `parentbased_traceidratio`. |
 | `HOOP_OTEL_TRACES_SAMPLER_ARG` | `1` | The ratio of the `traceidratio` samplers, `0` to `1`. |
-| `HOOP_OTEL_LOGS_EXPORTER` | unset, no log records | `otlp` sends the audit log as [log records](#log-records). `none` is the same as unset. Any other value stops startup. Without `HOOP_OTEL_EXPORTER_OTLP_ENDPOINT` it is not read, and no log records are sent. |
+| `HOOP_OTEL_LOGS_EXPORTER` | unset, no log records | `otlp` sends the audit log as [log records](#log-records). `none` is the same as unset. Any other value is ignored with a warning. Without `HOOP_OTEL_EXPORTER_OTLP_ENDPOINT` it is not read, and no log records are sent. |
 | `HOOP_OTEL_SERVICE_NAME` | `hoop-gateway` | `service.name` on every signal. The Control Plane Helm chart sets `hoop-control-plane`. |
 | `HOOP_OTEL_RESOURCE_ATTRIBUTES` | none | `key=value,...` added to every signal, such as `deployment.environment=prod`. |
 
