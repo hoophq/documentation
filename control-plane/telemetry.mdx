@@ -19,7 +19,7 @@ The transports are the same as the Sidecar `telemetry` block, so one collector s
 
 ## Configuration
 
-The standard OpenTelemetry variables, with a `HOOP_` prefix. While `HOOP_OTEL_EXPORTER_OTLP_ENDPOINT` is unset, the others are not read. A malformed value does not stop the Control Plane: it logs a warning that names the variable and treats the value as unset, as the OpenTelemetry specification says. A malformed endpoint turns the export off. If the export cannot start, the Control Plane logs a warning and runs without it.
+The standard OpenTelemetry variables, with a `HOOP_` prefix. While `HOOP_OTEL_EXPORTER_OTLP_ENDPOINT` is unset, the others are not read. A malformed value does not stop the Control Plane: it logs a warning that names the variable and treats the value as unset, as the OpenTelemetry specification says. A malformed endpoint, or a CA file that cannot be read or holds no PEM certificate, turns the export off: the Control Plane never sends to a collector you did not choose, and the host trust store never replaces a CA you set. If the export cannot start, the Control Plane logs a warning and runs without it.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -27,7 +27,7 @@ The standard OpenTelemetry variables, with a `HOOP_` prefix. While `HOOP_OTEL_EX
 | `HOOP_OTEL_EXPORTER_OTLP_PROTOCOL` | `grpc` | `grpc` or `http/protobuf` (`http` is the same). `http/protobuf` needs a URL and posts to `<endpoint path>/v1/metrics`, `/v1/traces` and `/v1/logs`. |
 | `HOOP_OTEL_EXPORTER_OTLP_HEADERS` | none | `key=value,key2=value2`, values URL-encoded. Sent on every export: an `authorization` header for a vendor endpoint. |
 | `HOOP_OTEL_EXPORTER_OTLP_INSECURE` | `false` | `true` sends a `host:port` endpoint in the clear, for a collector in the same pod. A URL's scheme decides for itself: `http://` is in the clear, `https://` never is. |
-| `HOOP_OTEL_EXPORTER_OTLP_CERTIFICATE` | host trust store | A PEM file with the collector's CA. |
+| `HOOP_OTEL_EXPORTER_OTLP_CERTIFICATE` | host trust store | A PEM file with the collector's CA. A file that cannot be read or holds no PEM certificate turns the export off. |
 | `HOOP_OTEL_EXPORTER_OTLP_TIMEOUT` | `10000` | Milliseconds one export may take. |
 | `HOOP_OTEL_METRIC_EXPORT_INTERVAL` | `60000` | Milliseconds between metric exports. |
 | `HOOP_OTEL_TRACES_SAMPLER` | unset, no spans | A standard sampler: `always_on`, `always_off`, `traceidratio`, `parentbased_always_on`, `parentbased_always_off`, `parentbased_traceidratio`. |
