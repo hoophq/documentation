@@ -1,11 +1,11 @@
 ---
 title: "OpenTelemetry"
-description: "Sidecar handshakes, session event ingest, the database pool and API latency, pushed over OTLP to your collector"
+description: "Sidecar handshakes, session event ingest, the database pool, API latency and the audit log, pushed over OTLP to your collector"
 ---
 
 <Note>Available from version 1.325.0. Releases 1.325.0 to 1.328.0 read the standard `OTEL_*` names; later releases read only the `HOOP_OTEL_*` names below. Rename your variables to keep the export.</Note>
 
-The Control Plane pushes its own OpenTelemetry signals to a collector you run: how many Sidecar handshakes it answers and how fast, how the session event ingest keeps up, how full its database pool is, and API latency per route. Set one variable to turn it on:
+The Control Plane pushes its own OpenTelemetry signals to a collector you run: how many Sidecar handshakes it answers and how fast, how the session event ingest keeps up, how full its database pool is, and API latency per route. With `HOOP_OTEL_LOGS_EXPORTER=otlp` it also sends its audit log as [log records](#log-records), one record for each admin change. Set one variable to turn the export on:
 
 ```bash
 HOOP_OTEL_EXPORTER_OTLP_ENDPOINT='otel-collector:4317'
@@ -19,19 +19,20 @@ The transports are the same as the Sidecar `telemetry` block, so one collector s
 
 ## Configuration
 
-The standard OpenTelemetry variables, with a `HOOP_` prefix. Once `HOOP_OTEL_EXPORTER_OTLP_ENDPOINT` is set, a malformed value in any of them stops startup. While it is unset, the others are not read.
+The standard OpenTelemetry variables, with a `HOOP_` prefix. While `HOOP_OTEL_EXPORTER_OTLP_ENDPOINT` is unset, the others are not read. A malformed value does not stop the Control Plane: it logs a warning that names the variable and treats the value as unset, as the OpenTelemetry specification says. A malformed endpoint, or a CA file that cannot be read or holds no PEM certificate, turns the export off: the Control Plane never sends to a collector you did not choose, and the host trust store never replaces a CA you set. If the export cannot start, the Control Plane logs a warning and runs without it.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `HOOP_OTEL_EXPORTER_OTLP_ENDPOINT` | unset, export off | A URL, such as `http://otel-collector:4317`. For `grpc`, `host:port` also works, the form the Sidecar block uses. An `http://` URL sends in the clear. A URL without a port uses 80 or 443. A URL with a user, a password, a query or a fragment stops startup: put credentials in `HOOP_OTEL_EXPORTER_OTLP_HEADERS`. |
-| `HOOP_OTEL_EXPORTER_OTLP_PROTOCOL` | `grpc` | `grpc` or `http/protobuf` (`http` is the same). `http/protobuf` needs a URL and posts to `<endpoint path>/v1/metrics` and `/v1/traces`. |
+| `HOOP_OTEL_EXPORTER_OTLP_ENDPOINT` | unset, export off | A URL, such as `http://otel-collector:4317`. For `grpc`, `host:port` also works, the form the Sidecar block uses. An `http://` URL sends in the clear. A URL without a port uses 80 or 443. A port that is not a number from 1 to 65535 turns the export off. A URL with a user, a password, a query or a fragment turns the export off too: put credentials in `HOOP_OTEL_EXPORTER_OTLP_HEADERS`. |
+| `HOOP_OTEL_EXPORTER_OTLP_PROTOCOL` | `grpc` | `grpc` or `http/protobuf` (`http` is the same). `http/protobuf` needs a URL and posts to `<endpoint path>/v1/metrics`, `/v1/traces` and `/v1/logs`. |
 | `HOOP_OTEL_EXPORTER_OTLP_HEADERS` | none | `key=value,key2=value2`, values URL-encoded. Sent on every export: an `authorization` header for a vendor endpoint. |
 | `HOOP_OTEL_EXPORTER_OTLP_INSECURE` | `false` | `true` sends a `host:port` endpoint in the clear, for a collector in the same pod. A URL's scheme decides for itself: `http://` is in the clear, `https://` never is. |
-| `HOOP_OTEL_EXPORTER_OTLP_CERTIFICATE` | host trust store | A PEM file with the collector's CA. |
+| `HOOP_OTEL_EXPORTER_OTLP_CERTIFICATE` | host trust store | A PEM file with the collector's CA. A file that cannot be read or holds no PEM certificate turns the export off. |
 | `HOOP_OTEL_EXPORTER_OTLP_TIMEOUT` | `10000` | Milliseconds one export may take. |
 | `HOOP_OTEL_METRIC_EXPORT_INTERVAL` | `60000` | Milliseconds between metric exports. |
 | `HOOP_OTEL_TRACES_SAMPLER` | unset, no spans | A standard sampler: `always_on`, `always_off`, `traceidratio`, `parentbased_always_on`, `parentbased_always_off`, `parentbased_traceidratio`. |
 | `HOOP_OTEL_TRACES_SAMPLER_ARG` | `1` | The ratio of the `traceidratio` samplers, `0` to `1`. |
+| `HOOP_OTEL_LOGS_EXPORTER` | unset, no log records | `otlp` sends the audit log as [log records](#log-records). `none` is the same as unset. Any other value is ignored with a warning. Without `HOOP_OTEL_EXPORTER_OTLP_ENDPOINT` it is not read, and no log records are sent. |
 | `HOOP_OTEL_SERVICE_NAME` | `hoop-gateway` | `service.name` on every signal. The Control Plane Helm chart sets `hoop-control-plane`. |
 | `HOOP_OTEL_RESOURCE_ATTRIBUTES` | none | `key=value,...` added to every signal, such as `deployment.environment=prod`. |
 
@@ -62,9 +63,16 @@ The Control Plane does not read the standard names. At start it removes every `O
 | `service.version` | the release |
 | `service.instance.id` | a random id per process: each replica and each restart is its own instance |
 | `host.name` | the hostname, the pod name on Kubernetes |
-| `hoop.schema.version` | `1.0` |
+| `hoop.schema.version` | `1.1` |
 
-The schema URL is `https://hoop.dev/schemas/gateway-telemetry/1.0`. An attribute or series **added** bumps the minor version. One **renamed or removed** bumps the major, because a dashboard written against the old name goes dark. This vocabulary is versioned apart from the Sidecar's.
+The schema URL is `https://hoop.dev/schemas/gateway-telemetry/1.1`. An attribute or series **added** bumps the minor version. One **renamed or removed** bumps the major, because a dashboard written against the old name goes dark. This vocabulary is versioned apart from the Sidecar's.
+
+### Schema versions
+
+| Version | Change |
+|---|---|
+| `1.0` | The metrics and spans on this page. |
+| `1.1` | Adds the `hoop.gateway.audit` [log record](#log-records) and the `hoop.gateway.audit.records.sent` and `hoop.gateway.audit.records.dropped` counters. Nothing is renamed or removed. |
 
 No metric carries a Sidecar id, an organization id or a URL path: they are unbounded. The Sidecar and organization ids are on the spans.
 
@@ -85,6 +93,8 @@ No metric carries a Sidecar id, an organization id or a URL path: they are unbou
 | `hoop.gateway.db.connections.max` | gauge | the pool cap, `POSTGRES_MAX_OPEN_CONNS` |
 | `hoop.gateway.db.connections.waits` | counter | queries that waited for a free connection |
 | `hoop.gateway.db.connections.wait_duration` | counter, seconds | total time queries waited |
+| `hoop.gateway.audit.records.sent` | counter | audit log records the collector accepted, in batches it accepted in full. Only with `HOOP_OTEL_LOGS_EXPORTER=otlp` |
+| `hoop.gateway.audit.records.dropped` | counter | audit log records whose delivery the Control Plane could not confirm: the queue was full, the export failed, the collector rejected part of the batch, or the shutdown deadline came first. Only with `HOOP_OTEL_LOGS_EXPORTER=otlp` |
 | `http.server.request.duration` | histogram, seconds | `http.route` (the route template, such as `/api/sidecars/:id`), `http.request.method`, `http.response.status_code` |
 
 `hoop.outcome` on a **handshake** is the answer the Sidecar got:
@@ -115,6 +125,39 @@ Through a collector's Prometheus exporter the names read `hoop_gateway_sidecar_h
 ## Traces
 
 With `HOOP_OTEL_TRACES_SAMPLER` set, each handshake is a `sidecar handshake` span and each batch a `sidecar session events` span, kind server. They carry `hoop.outcome`, `http.response.status_code`, `hoop.sidecar.id` and `hoop.org.id` once the credential is accepted, and `hoop.session_events.count` on a batch. A 5xx sets an error status. A request that carries a W3C `traceparent` joins the caller's trace.
+
+---
+
+## Log records
+
+With `HOOP_OTEL_LOGS_EXPORTER=otlp`, each row the Control Plane writes to its security audit log is also sent as one log record. The audit log records who changed what through the admin API: a connection, a user, a data masking rule, the server configuration. Your collector can then alert on an admin change.
+
+```bash
+HOOP_OTEL_EXPORTER_OTLP_ENDPOINT='otel-collector:4317'
+HOOP_OTEL_LOGS_EXPORTER='otlp'
+```
+
+Each record has the event name `hoop.gateway.audit` and the body `security_audit`. Its time is the time of the row. Its severity is `INFO` for a change that succeeded and `WARN` for one that failed. It carries these attributes:
+
+| Attribute | Value |
+|---|---|
+| `hoop.audit.id` | the id of the row in the audit log |
+| `hoop.audit.resource_type` | what was changed, such as `connections`, `users` or `data_masking` |
+| `hoop.audit.action` | `create`, `update`, `delete` or `revoke` |
+| `http.request.method` | the request method |
+| `http.route` | the route template, such as `/api/connections/:nameOrID`. Not sent when no route matched |
+| `http.response.status_code` | the status the audit log row stores. For most changes it is the status of the answer. Some older endpoints store `200` whatever the answer was |
+| `hoop.outcome` | `success` or `failure`, as the audit log row stores it. For most changes `success` means a status from 200 to 399. The older endpoints above decide it from the result of the change, not from the status |
+| `hoop.org.id` | the organization |
+| `hoop.actor.subject` | the subject of the user who made the change |
+
+<Warning>`hoop.actor.subject` is the subject as the Control Plane stores it. With local login it is the user's email. With SAML it is the NameID, which is often an email. Your collector receives it.</Warning>
+
+A record never carries the request payload, not even redacted, the error text, the raw path, the client IP, or the actor's email and name as separate fields. The audit log in the Control Plane database keeps those.
+
+The export is best effort. The database is the record of truth; the collector gets a copy for alerting. A record waits in a queue of 2048 records and goes out in a batch of up to 512 records, about one second after it is written. When the queue is full, the oldest record is dropped. A batch the collector refuses is dropped and not sent again. Every dropped record is counted in `hoop.gateway.audit.records.dropped`, except a row written at the end of a [shutdown](#when-the-collector-is-down). "Dropped" means the Control Plane could not confirm the delivery in time: a batch cut at the shutdown deadline is counted, and the collector can still receive it late. A batch the collector accepts in part (an OTLP partial success) is counted as dropped in full, because the OpenTelemetry exporter does not tell the Control Plane how many records the collector kept. To find a gap, compare `hoop.audit.id` on the collector with the ids in the audit log.
+
+Log records are off unless you set `HOOP_OTEL_LOGS_EXPORTER`. They are a new place where audit data leaves the process, as the Sidecar's `events` are.
 
 ---
 
@@ -158,6 +201,17 @@ sum by (service_instance_id) (
         hoop_gateway_db_connections_waits_total offset 5m
     )
 )
+
+# audit log records dropped: the collector misses admin changes
+sum by (service_instance_id) (
+    (increase(hoop_gateway_audit_records_dropped_total[5m]) > 0)
+  or
+    (
+        (hoop_gateway_audit_records_dropped_total > 0)
+      unless
+        hoop_gateway_audit_records_dropped_total offset 5m
+    )
+)
 ```
 
 The counter rules read each series as `(increase(X[W]) > 0) or ((X > 0) unless X offset W)`, then aggregate. An OpenTelemetry counter can first appear already above zero, so `rate(X[W]) > 0` can miss an event that has no earlier sample. The second half catches that series. `increase()` handles a counter drop it can see in the window, such as a process that restarts under the same `service.instance.id`. A Sidecar keeps its `service.instance.id` across restarts; the Control Plane takes a new one per process.
@@ -166,7 +220,7 @@ The rules have two limits. A restart whose first failure has the value the old p
 
 The Envoy compose stack carries these rules with tests, for handshakes that fail or are rejected and for batches shed: [`deploy/docker-compose/envoy-stack/telemetry/alerts.yml`](https://github.com/hoophq/hoop/blob/main/deploy/docker-compose/envoy-stack/telemetry/alerts.yml).
 
-The two per-replica queries need `service_instance_id` as a label. The collector's Prometheus exporter adds it with `resource_to_telemetry_conversion: {enabled: true}`, as in the [Sidecar's collector example](/setup/configuration/hoop-sidecar/telemetry#a-local-collector).
+The three per-replica queries need `service_instance_id` as a label. The collector's Prometheus exporter adds it with `resource_to_telemetry_conversion: {enabled: true}`, as in the [Sidecar's collector example](/setup/configuration/hoop-sidecar/telemetry#a-local-collector).
 
 When the Control Plane is down it reports nothing. Its Sidecars do: `hoop.sidecar.control_plane.handshakes` counts each heartbeat by outcome from every Sidecar with a `telemetry` block, and goes on exporting while the Control Plane is gone. See [OpenTelemetry for the Sidecar](/setup/configuration/hoop-sidecar/telemetry#control-plane-handshakes).
 
@@ -174,9 +228,9 @@ When the Control Plane is down it reports nothing. Its Sidecars do: `hoop.sideca
 
 ## When the collector is down
 
-Nothing changes for Sidecars or users. Exports fail and requests are unaffected. The Control Plane log gets one warning per 30 seconds per distinct failure, such as `telemetry: metrics export failed: http 401 Unauthorized; the collector has the details`. The warning names only the signal (`metrics` or `traces`) and the failure class: `timeout`, `connection`, `http <code>`, `grpc <code>` or `export error`. It never prints the endpoint URL or the collector's answer, which can carry a key; the collector's own log has the details.
+Nothing changes for Sidecars or users. Exports fail and requests are unaffected. An audit log row is still written to the database, and the request does not wait for the collector. The Control Plane log gets one warning per 30 seconds per distinct failure, such as `telemetry: metrics export failed: http 401 Unauthorized; the collector has the details`. The warning names only the signal (`metrics`, `traces` or `logs`) and the failure class: `timeout`, `connection`, `http <code>`, `grpc <code>` or `export error`. It never prints the endpoint URL or the collector's answer, which can carry a key; the collector's own log has the details.
 
-On shutdown the Control Plane flushes once, bounded by three seconds. A fatal startup error after the export starts flushes too, with the same bound, before the process exits.
+On shutdown the Control Plane flushes once, bounded by three seconds. The log records go first, then the spans, then the metrics, and each gets an equal share of the time; a signal that ends early leaves its time to the next. An export still in flight at the end of the log records' share is cancelled. Records not delivered by then are counted as dropped, and the last metrics export carries that count. An audit log row written after the flush starts is not sent. It is counted as dropped if it is written before the last metrics are collected. A row written after that is not counted: compare `hoop.audit.id` with the audit log to find it. A fatal startup error after the export starts flushes too, with the same bound, before the process exits.
 
 ---
 

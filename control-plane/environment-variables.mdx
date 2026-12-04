@@ -206,7 +206,8 @@ MIGRATION_PATH_FILES='/etc/hoop/migrations'
 
 `HOOP_OTEL_EXPORTER_OTLP_ENDPOINT` turns on an OTLP push of the Control Plane's own
 signals: Sidecar handshakes, session event ingest, the database pool and API
-latency per route. The other `HOOP_OTEL_*` variables tune it. The standard
+latency per route. The other `HOOP_OTEL_*` variables tune it, and
+`HOOP_OTEL_LOGS_EXPORTER=otlp` adds the audit log as log records. The standard
 `OTEL_*` names are not read: a cluster add-on can inject them into every pod.
 
 ```bash
