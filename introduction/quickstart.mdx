@@ -1,17 +1,53 @@
 ---
 title: "Quickstart"
-description: "What to do with a running Sidecar"
+description: "Run one Sidecar in front of Postgres, then watch it mask, refuse and record."
 ---
 
-You have a Sidecar running from the file in [Overview](/introduction/getting-started#run-it). This page is what to do with it: confirm what it resolved, watch the rules fire, read what it recorded, and reshape the file as your setup grows.
+Run one Sidecar in front of a Postgres database, then confirm what it resolved, watch the rules fire, read what it recorded, and reshape the file as your setup grows. [Install the CLI](/install/cli) first.
 
-Every command below assumes that file and a Sidecar started with it. The commands that read the Sidecar's state use `admin.api_listen`, which is off unless set. Make sure the file has it:
+---
 
-```yaml
+## Run it
+
+One file describes a Sidecar: where it listens, what it sits in front of, and the rules it applies. This one masks emails in every response and refuses destructive statements.
+
+```yaml config.yaml
+log_level: info
+
 admin:
-  listen: 127.0.0.1:19000       # /healthz /readyz
-  api_listen: 127.0.0.1:19002   # /config /api/*
+  listen: 127.0.0.1:19000        # /healthz /readyz
+  api_listen: 127.0.0.1:19002    # /config /api/*, no authentication: keep it on loopback
+
+audit:
+  file: "-"                      # JSON lines on stdout
+
+mask:                            # one Data Masking rule
+  rules:
+    - {name: emails, entities: [EMAIL_ADDRESS], strategy: redact}
+
+guardrails:                      # one Guardrail
+  rules:
+    - name: no-destructive-sql
+      type: operation
+      operations: [drop, delete, truncate]
+      message: destructive statements are not permitted
+
+listeners:
+  - name: localdb
+    protocol: postgres
+    listen: 127.0.0.1:15432      # where clients connect
+    upstream: 127.0.0.1:5432     # your real database
 ```
+
+This file sits at the free tier: one Data Masking rule and one Guardrail.
+
+```bash
+hoop start sidecar --config config.yaml
+```
+
+On the free plan the first run prints a link and a code. An admin approves the code in the web app, and the login is saved for the next run. See [Connect a Sidecar](/control-plane/connect-sidecar#connect-with-approval-no-token).
+
+No gateway, no agent and no Presidio are involved. Every command below assumes this file and a Sidecar started with it.
 
 ---
 
@@ -100,7 +136,7 @@ FATAL:  destructive statements are not permitted
 
 That is a real pgwire error carrying the `message` you wrote in the config, so the developer reads the reason in `psql` instead of watching a connection drop. On an HTTP listener the same denial arrives as `403` with an `X-Hoop-Denied` header.
 
-`operation` is one of eight rule types. Deny by table, by pattern, by detected PII, by HTTP resource or status, by word list, or by AI verdict — all in [Guardrails](/features/guardrails).
+`operation` is one of twelve rule types. Deny by table, stored procedure, pattern, word list, detected PII, HTTP path, status or header, gRPC status, MCP tool or codec metadata. Every type is in the [Guardrail Rules Reference](/setup/configuration/hoop-sidecar/policy-rules#the-rule-types); the AI verdict is the [AI Analyzer](/features/agentic-access).
 
 ---
 

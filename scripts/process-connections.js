@@ -46,6 +46,9 @@ category: "${connection.category}"
 ---
 
 import { ConnectionTemplate } from '/snippets/connection-template.jsx';
+import GatewayFallback from '/snippets/GatewayFallback.mdx';
+
+<GatewayFallback />
 
 ${coverImage ?
 `<Frame>

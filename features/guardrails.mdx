@@ -52,13 +52,20 @@ Every rule takes `name`, `message` and `action` in addition to its own fields.
 
 | `type` | Matches on | Protocols |
 |---|---|---|
-| `operation` | the statement's most consequential effect | SQL, HTTP |
-| `table` | the relation touched, narrowed by read or write | SQL |
+| `operation` | the statement's most consequential effect | SQL, HTTP, SSH, MCP |
+| `table` | the relation touched, narrowed by read or write | SQL, MCP |
+| `procedure` | the stored procedure a call names | SQL |
 | `deny_words_list` | a case-insensitive substring of the raw text | any |
 | `pattern_match` | an RE2 regex over the statement text | any |
 | `pii` | entity classes a detector finds *in the request* | any |
 | `http_resource` | the normalized request path | HTTP |
 | `http_status` | the response status | HTTP |
+| `http_header` | the value of one or more captured headers | HTTP |
+| `grpc_status` | the outcome in the `grpc-status` trailer | gRPC |
+| `metadata` | a key the codec put on the statement | any |
+| `mcp_tool` | the tool a `tools/call` names | MCP |
+
+The accordions below cover the common types. Every field of every type is in the [Guardrail Rules Reference](/setup/configuration/hoop-sidecar/policy-rules#the-rule-types).
 
 <AccordionGroup>
   <Accordion title="operation — deny by effect">
@@ -257,7 +264,7 @@ See [AI-applied Guardrails and Data Masking](/setup/configuration/hoop-sidecar/r
 ---
 
 <Note>
-Looking for guardrails on the **Hoop Gateway** instead? That is a different implementation — Python regex patterns configured in the web app, with Block, Warn and Require Approval actions. See [Guardrails](/learn/features/guardrails).
+Running the gateway, the fallback for what the Sidecar does not cover? Its guardrails are a different implementation: word lists and regex patterns configured in the web app. See [Gateway Guardrails](/learn/features/guardrails) and [Sidecar or Gateway](/introduction/sidecar-or-gateway).
 </Note>
 
 ## Next

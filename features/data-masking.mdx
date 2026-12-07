@@ -17,6 +17,16 @@ Masking runs on **responses only**. Requests are never rewritten: changing the s
 
 ---
 
+## Detection
+
+Detection runs inside the Sidecar process, with the [alcatraz](https://github.com/hoophq/alcatraz) engine. There is no external masking service: no Presidio, no gateway and no agent.
+
+Most entity types are patterns, and many are checksum-verified, such as credit cards (Luhn) and IBANs. Alcatraz also registers three credential types: `AWS_ACCESS_KEY`, `JWT` and `PRIVATE_KEY`.
+
+`PERSON`, `LOCATION`, `ORGANIZATION` and `NRP` have no pattern. They need an ONNX model that the `pii.ner` block loads. Without that block, a rule that names one of them is refused at startup. The `hoophq/hoopsidecar:<version>-alcatraz` images carry the model; see [Container Images](/install/container-images).
+
+---
+
 ## Configuration
 
 One block. `mask` says what to rewrite, and a `mask` block carrying rules masks — there is no second switch to set.
@@ -178,7 +188,7 @@ If a value comes back unmasked, the detector probably refused it rather than mis
 ---
 
 <Note>
-Looking for masking on the **Hoop Gateway** instead? That is a different implementation, configured in the web app with DLP providers and per-resource roles. See [Live Data Masking](/learn/features/live-data-masking).
+Running the gateway, the fallback for what the Sidecar does not cover? Its masking is a different implementation: it runs on the agent with a DLP provider (`alcatraz`, `mspresidio` or `gcp`), configured per resource role. See [Gateway Live Data Masking](/learn/features/live-data-masking) and [Sidecar or Gateway](/introduction/sidecar-or-gateway).
 </Note>
 
 ## Next

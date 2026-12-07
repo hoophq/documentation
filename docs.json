@@ -54,6 +54,10 @@
     {
       "source": "/setup/configuration/hoop-sidecar/agent-reviews",
       "destination": "/setup/configuration/hoop-sidecar/agent-approvals"
+    },
+    {
+      "source": "/control-plane/deployment/aws",
+      "destination": "/control-plane/install"
     }
   ],
   "errors": {
@@ -72,6 +76,7 @@
             "pages": [
               "introduction/getting-started",
               "introduction/quickstart",
+              "introduction/sidecar-or-gateway",
               "introduction/architecture"
             ]
           },

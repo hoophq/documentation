@@ -1,7 +1,11 @@
 ---
 title: "MongoDB Guardrail Recipes"
-description: "Patterns for MongoDB connections: drops, unscoped deletes, pipeline writes, and server-side JavaScript — for native and Web App access"
+description: "Gateway: Patterns for MongoDB connections: drops, unscoped deletes, pipeline writes, and server-side JavaScript, for native and Web App access"
 ---
+
+import GatewayFallback from '/snippets/GatewayFallback.mdx';
+
+<GatewayFallback />
 
 MongoDB guardrails work differently from SQL ones, and what a pattern sees depends on how the connection was made. On a native connection there is no query text on the wire, so a pattern written for SQL never matches. On Web App / one-off access, the reverse is true — your literal shell text is exactly what the guardrail sees. This page explains both, then gives **tested recipes** for the operations people usually want to block, written for each.
 

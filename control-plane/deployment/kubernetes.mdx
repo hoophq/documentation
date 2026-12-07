@@ -7,7 +7,7 @@ This page provides instructions on how to configure the Helm chart to install th
 
 The chart deploys one Control Plane: a Deployment, a Secret holding its environment, a Service for the HTTP API, and — if you ask for them — a ServiceAccount and a pair of Gateway API resources. It depends on no other chart. It needs a PostgreSQL you provide, and nothing else.
 
-The Control Plane **carries no traffic**. It serves the HTTP API and the web app and administers a fleet of Sidecars. There is no gRPC listener on 8010, no protocol proxies, and of the six transport plugins only Slack is started.
+The Control Plane **carries no Sidecar traffic**. It serves the HTTP API and the web app and administers a fleet of Sidecars. It is the gateway binary started with `hoop start control-plane`, so the process also opens the gateway's gRPC port `8010`; Sidecars never use it, so a Sidecar-only deployment exposes only `8009`.
 
 ## Quick Start
 

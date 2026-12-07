@@ -1,7 +1,11 @@
 ---
 title: "Hoop Tunnel"
-description: "Reach any Hoop-managed database or TCP service by name — psql -h pg-prod.hoop — with authentication, review, and audit still enforced by the gateway."
+description: "Gateway: Reach any Hoop-managed database or TCP service by name, psql -h pg-prod.hoop, with authentication, review, and audit still enforced by the gateway."
 ---
+
+import GatewayFallback from '/snippets/GatewayFallback.mdx';
+
+<GatewayFallback />
 
 Hoop Tunnel makes your Hoop connections reachable as local hostnames
 under the `.hoop` domain. Once it's running, connecting to a production

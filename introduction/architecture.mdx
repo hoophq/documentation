@@ -9,6 +9,8 @@ The Sidecar runs next to a resource and carries user traffic. The Control Plane 
 
 This page describes each component, the connections between them, the ports involved, and what each tier needs in order to scale.
 
+There is no gateway, no agent and no Presidio in this picture. The gateway is a separate deployment, the fallback for what the Sidecar does not cover; see [Sidecar or Gateway](/introduction/sidecar-or-gateway).
+
 ---
 
 ## Overview
@@ -55,7 +57,7 @@ A single binary that sits between a client and one or more protected resources. 
 
 ### Control Plane
 
-Serves the HTTP API and the web app, and answers a Sidecar that asks for its configuration. It carries no user traffic: there is no gRPC listener, there are no protocol proxies, and it holds no sessions.
+Serves the HTTP API and the web app, and answers a Sidecar that asks for its configuration. Sidecars send it no user traffic. It is the gateway binary started with `hoop start control-plane`, so the process also opens the gateway's gRPC port `8010`; a Sidecar never uses that port, so a Sidecar-only deployment need not expose it.
 
 ### PostgreSQL
 
@@ -174,7 +176,7 @@ Both transports carry the same traffic. They differ in who can reach the listene
 Listeners are configured independently of one another:
 
 - **Transports are independent.** Moving `billing` to a socket leaves `appdb` on its TCP port. Guardrails, masking and audit behave the same either way, because the gate reads a connection without asking what kind it is.
-- **Protocols are independent.** Any mix of `postgres`, `mysql`, `mssql`, `mongodb`, `http`, `ssh`, `grpc`, `spanner`, `bigquery` and `mcp` runs in one process, each with its own rules and its own audit trail.
+- **Protocols are independent.** Any mix of `postgres`, `mysql`, `mssql`, `oracle`, `mongodb`, `clickhouse`, `http`, `grpc`, `spanner`, `ssh`, `mcp` and `ica` runs in one process, each with its own rules and its own audit trail.
 - **Rules are per listener.** Top-level guardrails and masking are defaults that every listener inherits, and any listener can override them. A strict production database and a permissive staging one can run in the same process.
 
 <Warning>
@@ -269,7 +271,7 @@ No rule is needed for Control Plane → Sidecar. The Control Plane never opens a
     Issue a token, point a Sidecar at the Control Plane, and confirm the handshake.
   </Card>
   <Card title="Install the Control Plane" icon="server" href="/control-plane/install">
-    Docker Compose, Kubernetes and AWS.
+    Docker Compose and Kubernetes.
   </Card>
   <Card title="Environment Variables" icon="list" href="/control-plane/environment-variables">
     `POSTGRES_DB_URI`, `API_URL`, TLS and the identity provider.

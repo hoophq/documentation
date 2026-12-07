@@ -3,8 +3,9 @@ title: "Container Images"
 description: "The images that run the Sidecar, what each one contains, and when to pick which."
 ---
 
-The Sidecar runs from `hoophq/hoopsidecar`, published in two flavours that
-differ only in the rootfs underneath.
+The Sidecar runs from `hoophq/hoopsidecar`. The two base flavours differ only
+in the rootfs underneath. The `-alcatraz` tags add the NER model for names,
+places and organizations, and the `-ica` tag runs Citrix listeners.
 
 ---
 
@@ -15,8 +16,11 @@ differ only in the rootfs underneath.
 | `hoophq/hoopsidecar:<version>` | The default. Ubuntu base, keeps a shell for debugging |
 | `hoophq/hoopsidecar:latest` | An alias of the unsuffixed tag |
 | `hoophq/hoopsidecar:<version>-distroless` | You want the smallest possible surface and no shell |
+| `hoophq/hoopsidecar:<version>-alcatraz` | A masking rule names `PERSON`, `LOCATION`, `ORGANIZATION` or `NRP`. The default image plus the NER model at `/opt/alcatraz/models` and ONNX Runtime, the `pii.ner` defaults |
+| `hoophq/hoopsidecar:<version>-distroless-alcatraz` | The same model, on the distroless base |
+| `hoophq/hoopsidecar:<version>-ica` | An `ica` (Citrix) listener |
 
-Both are multi-architecture manifests covering `linux/amd64` and `linux/arm64`.
+The default and `-distroless` tags are multi-architecture manifests covering `linux/amd64` and `linux/arm64`.
 Pin an explicit version in production rather than using `latest`.
 
 <Note>
