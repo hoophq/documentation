@@ -142,7 +142,7 @@ That is a real pgwire error carrying the `message` you wrote in the config, so t
 
 ## Measure before you deny
 
-A rule set that reaches a lane enforces — there is no observe-only switch to leave off. To measure first, run the new rules on a lane pointed at a staging copy of the resource, send real query shapes through it, and read what got denied:
+`guardrails.mode` defaults to `enforce`. To measure first, set `mode: observe`: every rule is evaluated, nothing is denied, and the audit line records the rule that would have refused the statement (`guardrails.would_deny`). A staging copy of the resource works too. Read what would have been denied:
 
 ```bash
 curl -s 'localhost:19002/api/events?kind=violation' | python3 -m json.tool

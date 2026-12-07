@@ -1416,7 +1416,7 @@ The Sidecar rewrites a file mechanically: `hoop-inspect --migrate --config confi
 |---|---|---|
 | `policy.rules` | `guardrails.rules` | Same rule types, same fields, same first-match-wins. |
 | `policy.opa` | `opa`, top level or per listener | Same fields. It is now a sibling of `guardrails`, not a child. |
-| `policy.enforce` | *(removed)* | Every lane enforces. |
+| `policy.enforce` | `guardrails.mode` | `true` loads as `enforce`, `false` as `observe`. |
 | `mask.enabled` | *(removed)* | A `mask` block with rules masks. |
 | `mask.rules[].entity` | `mask.rules[].entities` | A list, even for one type. `entity: US_SSN` becomes `entities: [US_SSN]`. |
 | `listeners[].connection` | *(removed)* — use `name` | The listener's `name` is the label audit events and `input.context.connection` carry. |
@@ -1426,11 +1426,11 @@ The Sidecar rewrites a file mechanically: `hoop-inspect --migrate --config confi
 
 Three of those changes alter behavior rather than spelling:
 
-- **Enforcement is unconditional.** A lane that used to run with `enforce: false` starts denying the moment the field is dropped. Read `/api/events?kind=violation` on the observe-only deployment first, and move rules you are still evaluating to a staging listener or to `action: defer` behind a policy that allows them.
+- **A config that never set `enforce` starts denying.** `guardrails.mode` defaults to `enforce`. Run `--validate` first and read the resolved rule count per listener. Set `guardrails.mode: observe` to evaluate rules without denying.
 - **A `mask` block is live on sight.** A block left in place with `enabled: false` used to be inert. Delete the rules to keep it off.
 - **PII detection is on by default.** A config that omitted `pii` detected nothing; the same file now enables every supported entity. Detection alone changes no traffic, since masking rewrites only what a `mask` rule names, but `analyzer.send: redacted` now has a detector to work with and `pii` guardrail rules can name any supported type.
 
-`/config` no longer reports an `enforcing` flag per lane, and `--validate` no longer prints `observe-only`.
+`--validate` prints `observing N rule(s), denying none` for a listener in `observe` mode.
 
 ---
 

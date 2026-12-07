@@ -33,7 +33,7 @@ The diagram shows two networks. On the left, clients reach a Sidecar, and the Si
 Three properties follow from this shape:
 
 - **The Sidecar connects outbound.** The Control Plane never opens a connection to a Sidecar, so a Sidecar host needs no inbound firewall rule — including behind NAT, in a private subnet, or on a laptop.
-- **User traffic stays on the Sidecar.** Statements, result sets and audit records are never sent to the Control Plane. The Control Plane sends configuration out and receives a periodic check-in.
+- **User traffic stays on the Sidecar.** Result sets never reach the Control Plane. Statements and audit records stay on the Sidecar unless the feature flag `experimental.sidecar_session_events` sends sessions to the Control Plane. Otherwise the Control Plane sends configuration out and receives a periodic check-in.
 - **Only the database holds state.** The Sidecar keeps per-connection state and the Control Plane keeps none, so durable state lives in PostgreSQL alone.
 
 <Note>

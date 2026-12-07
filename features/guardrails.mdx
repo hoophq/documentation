@@ -43,7 +43,7 @@ Every rule takes `name`, `message` and `action` in addition to its own fields.
 </Note>
 
 <Warning>
-**A rule set that reaches a listener enforces.** There is no observe-only switch to forget: a rule you wrote denies from the moment the process starts. Roll out on a staging lane, or hand the call to Rego with `action: defer`.
+**A rule set that reaches a listener enforces by default.** `guardrails.mode` defaults to `enforce`. To roll out, set `guardrails.mode: observe`: every rule is evaluated, nothing is denied, and the audit line names the rule that would have refused the statement. Or hand the call to Rego with `action: defer`.
 </Warning>
 
 ---
@@ -244,7 +244,7 @@ See [AI-applied Guardrails and Data Masking](/setup/configuration/hoop-sidecar/r
     ```
   </Step>
   <Step title="Run the rule set on a staging lane first">
-    Point a listener carrying the new rules at a staging copy of the upstream and send real query shapes through it. This is what replaces an observe-only flag: the rules are live, but on a lane whose denials cost nothing.
+    Point a listener carrying the new rules at a staging copy of the upstream and send real query shapes through it. The rules are live, but on a lane whose denials cost nothing. `guardrails.mode: observe` on the production listener is the other way to measure.
   </Step>
   <Step title="Read what got denied">
     ```bash
