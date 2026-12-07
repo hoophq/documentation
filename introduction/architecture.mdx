@@ -118,7 +118,7 @@ The Control Plane connects to PostgreSQL at startup and keeps all of its state t
 |---|---|
 | Direction | Control Plane → PostgreSQL |
 | Port | `5432` |
-| Configured by | `POSTGRES_DB_URI`, the only database setting |
+| Configured by | `POSTGRES_DB_URI`; `POSTGRES_MAX_OPEN_CONNS` caps the connection pool |
 | Required | yes — migrations and the organization bootstrap run before the HTTP listener opens |
 | Encryption | TLS by the connection string; append `?sslmode=disable` if your database cannot use TLS |
 

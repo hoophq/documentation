@@ -75,7 +75,7 @@ Reach for it first. It costs nothing, it survives every outage, and it reads the
 | `WITH d AS (DELETE FROM customers RETURNING *) SELECT count(*) FROM d` | `delete` |
 | `UPDATE audit SET n = 1; DELETE FROM customers` | `delete` |
 | `MERGE INTO customers c USING s ON c.id = s.id WHEN MATCHED THEN DELETE` | `delete` |
-| `EXPLAIN DELETE FROM customers` | `explain` (it plans, it does not execute) |
+| `EXPLAIN DELETE FROM customers` | `select` (it plans, it does not execute) |
 | `EXPLAIN ANALYZE DELETE FROM customers` | `delete` (it executes) |
 
 `Statement.Effects` carries the full set when a rule needs to tell them apart, and it reaches Rego as `input.effects`.
@@ -98,21 +98,18 @@ Every value `operations` accepts, across every protocol. The field narrows any r
 | `insert` | SQL | the statement text | |
 | `update` | SQL | the statement text | |
 | `delete` | SQL | the statement text | |
-| `merge` | SQL | the statement text | |
 | `create` | SQL | the statement text | |
 | `drop` | SQL | the statement text | |
 | `alter` | SQL | the statement text | |
 | `truncate` | SQL | the statement text | |
 | `grant` | SQL | the statement text | |
 | `revoke` | SQL | the statement text | |
-| `copy` | SQL | the statement text | direction-dependent: `COPY … FROM STDIN` writes, `COPY (SELECT …) TO STDOUT` reads. Both classify as `copy` |
 | `call` | SQL | the statement text | **reports `unknown`**, because its body is in the catalog. A rule wanting both writes `operations: [call, unknown]`; a rule wanting one procedure by name is a [`procedure`](#procedure) rule. See [Fail closed](#fail-closed-on-what-the-scanner-could-not-read) |
 | `show` | SQL | the statement text | |
 | `set` | SQL | the statement text | |
 | `begin` | SQL | the statement text | |
 | `commit` | SQL | the statement text | |
 | `rollback` | SQL | the statement text | |
-| `explain` | SQL | the statement text | `EXPLAIN DELETE …` plans; `EXPLAIN ANALYZE DELETE …` classifies as `delete`, because it executes |
 | `other` | SQL | the statement text | parsed, but not a verb the scanner classifies. `REFRESH MATERIALIZED VIEW` lands here, **and it writes** |
 | `unknown` | SQL; any protocol for client bytes the codec cannot decode | the statement text; empty for undecodable bytes | the scanner did not understand it, or the codec could not decode the bytes. **Always name this on a lane that refuses writes**. See [Bytes the codec cannot decode](#bytes-the-codec-cannot-decode) |
 | `get` `post` `put` `patch` | HTTP | the request | the verb is its own operation value, distinct from the SQL set |
@@ -640,7 +637,7 @@ Four complete lane configs. Each one validates with `hoop start sidecar --valida
             - name: this-replica-serves-reads
               type: operation
               operations:
-                [insert, update, delete, merge, create, drop, alter, truncate,
+                [insert, update, delete, create, drop, alter, truncate,
                  grant, revoke, other]
               message: analytics-replica serves reads; run writes against the primary
             - name: unreadable-sql
@@ -651,7 +648,7 @@ Four complete lane configs. Each one validates with `hoop start sidecar --valida
 
     `other` earns its place: `REFRESH MATERIALIZED VIEW` lands there and writes.
 
-    `copy` is the judgement call. `COPY t FROM STDIN` writes and `COPY (SELECT …) TO STDOUT` reads, and both classify as `copy`, so naming it costs your analysts their exports. Add it where nobody exports, and guard the writable tables with `access: write` rules where they do.
+    `COPY t FROM STDIN` reports `insert`, so this rule refuses it. `COPY (SELECT …) TO STDOUT` reports `select`, so exports still work.
   </Tab>
 
   <Tab title="One table, no writes">

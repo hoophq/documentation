@@ -27,7 +27,7 @@ For everything else, start with the Sidecar. See [Sidecar or Gateway](/introduct
 | | [Sidecar](/core-concepts/sidecar) | Gateway |
 |---|---|---|
 | Role | the way to run hoop | the fallback |
-| Deployment | one binary, one config file, next to each resource | gateway service, PostgreSQL, an identity provider, one agent per network |
+| Deployment | one binary, one config file, next to each resource | gateway service, PostgreSQL, one agent per network; an identity provider is optional (local login by default) |
 | Administration | the config file, and the [Control Plane](/core-concepts/control-plane) for a fleet | web app |
 | Data Masking | [in the Sidecar, with alcatraz](/features/data-masking); no external service | [on the agent](/learn/features/live-data-masking), with `DLP_PROVIDER`: `alcatraz`, `mspresidio` or `gcp` (the default when unset) |
 | Guardrails | [typed rules, deny or defer](/features/guardrails) | [word lists and regex patterns](/learn/features/guardrails) |

@@ -438,7 +438,7 @@ The AI analyzer used to be spelled as a rule here: `type: ai_analysis` under `gu
 
 ### operation reports the worst effect
 
-`Operation` is the most consequential effect of the statement, not the verb the user typed. `WITH d AS (DELETE FROM customers RETURNING *) SELECT count(*) FROM d` reports `delete`, so a rule naming `delete` catches it. `EXPLAIN ANALYZE DELETE FROM customers` reports `delete` as well, because it runs the statement; plain `EXPLAIN` reports `explain` and reads the table.
+`Operation` is the most consequential effect of the statement, not the verb the user typed. `WITH d AS (DELETE FROM customers RETURNING *) SELECT count(*) FROM d` reports `delete`, so a rule naming `delete` catches it. `EXPLAIN ANALYZE DELETE FROM customers` reports `delete` as well, because it runs the statement; plain `EXPLAIN` reports `select`, because it only plans.
 
 The scanner discards comments and string literals before it classifies, so `SELECT 'DROP TABLE customers'` is a `select`. A word list denies that harmless query.
 
@@ -451,7 +451,7 @@ The scanner discards comments and string literals before it classifies, so `SELE
 
 Add `unknown` to that list on a lane where a statement the scanner could not read must not run. It also refuses client bytes the codec cannot decode; see [Bytes the codec cannot decode](/setup/configuration/hoop-sidecar/policy-rules#bytes-the-codec-cannot-decode). `unknown` matches what the client sends only: a response carries no verb and never matches it. For anything one verb describes too coarsely, `input.effects` and `input.relations` carry the full picture to Rego; see [Guardrail Rules](/setup/configuration/hoop-sidecar/policy-rules).
 
-SQL operations: `select`, `insert`, `update`, `delete`, `merge`, `create`, `drop`, `alter`, `truncate`, `grant`, `revoke`, `call`, `copy`, `explain`, `show`, `set`, `begin`, `commit`, `rollback`. Two more carry a meaning of their own: `other` is a statement that parsed into none of those, and `unknown` is one the scanner could not finish, with the reason in `metadata["sql.incomplete"]`, or client bytes the codec could not decode, with the error in `metadata["parse_error"]`. HTTP verbs are distinct values: `get`, `post`, `put`, `patch`.
+SQL operations: `select`, `insert`, `update`, `delete`, `create`, `drop`, `alter`, `truncate`, `grant`, `revoke`, `call`, `show`, `set`, `begin`, `commit`, `rollback`. `merge`, `copy` and `explain` are not operation values, so a rule naming one matches nothing. A MERGE reports `update`, plus `delete` or `insert` when a branch does that; `COPY … FROM` reports `insert` and `COPY … TO` reports `select`; a plain `EXPLAIN` reports `select`. Two more carry a meaning of their own: `other` is a statement that parsed into none of those, and `unknown` is one the scanner could not finish, with the reason in `metadata["sql.incomplete"]`, or client bytes the codec could not decode, with the error in `metadata["parse_error"]`. HTTP verbs are distinct values: `get`, `post`, `put`, `patch`.
 
 <Warning>
 **Breaking change: `CALL` and `EXECUTE` report `unknown`.** Their bodies live in the catalog, so no parser can say what they touch, and reporting `call` claimed knowledge the Sidecar does not have. A rule written as `operations: [call]` **stops matching them**. Write `operations: [call, unknown]`.
