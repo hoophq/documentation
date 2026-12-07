@@ -17,7 +17,7 @@ Read these before you write a policy. They are the limits that change a design.
 
 - **PII detection is pattern-based.** It is neither sound nor complete. Names, places and organizations need the optional NER model (the `pii.ner` block). Masking does not replace withholding access to a table.
 - **Each statement is judged alone.** There is no transaction context and no state across statements.
-- **End-to-end client TLS leaves nothing to inspect.** Terminate TLS on the listener with `downstream_tls`, or in a proxy in front of the Sidecar. The upstream leg can be TLS. See [Listeners](/setup/configuration/hoop-sidecar/config-file#listeners).
+- **End-to-end client TLS leaves nothing to inspect.** Terminate TLS on the listener with `downstream_tls` (`postgres`, `clickhouse`, `http`, `grpc`, `spanner` and `mcp`), or in a proxy in front of the Sidecar. The upstream leg can be TLS. See [Listeners](/setup/configuration/hoop-sidecar/config-file#listeners).
 - **An `ssh` listener records no keystrokes or output** for `shell` and `pty` sessions, so there is no replay. See [SSH Known Limitations](/setup/configuration/hoop-sidecar/protocols/ssh/known-limitations).
 - **An `mcp` listener reaches remote MCP servers only.** A stdio server needs a wrapper that serves it over HTTP. See [MCP limits](/setup/configuration/hoop-sidecar/protocols/mcp#limits).
 - **The Sidecar holds no upstream credential** (the `ssh` relay excepted). It forwards the client's own login or `Authorization` header, so the application keeps the key, and code that skips the Sidecar still reaches the upstream. Credential support is coming.

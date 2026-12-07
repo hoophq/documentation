@@ -127,7 +127,9 @@ The four statistical types (`PERSON`, `LOCATION`, `ORGANIZATION`, `NRP`) are
 the exception. They need the `pii.ner` block, and a config that names one
 without it is refused. The `-alcatraz` tags carry the model and ONNX Runtime at
 the block's default paths; on the other tags, mount the model and set its path
-in `pii.ner`. See [Data Masking](/features/data-masking#detection).
+in `pii.ner`. The Linux build defaults to the ONNX Runtime backend (`ort`), so
+also mount the runtime library and set `pii.ner.ort_library`, or set
+`pii.ner.backend: go`, which needs no library. See [Data Masking](/features/data-masking#detection).
 
 ---
 

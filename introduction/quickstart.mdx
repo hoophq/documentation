@@ -83,6 +83,15 @@ Point the client at the Sidecar's port instead of the resource's. Nothing else a
 PGSSLMODE=disable psql -h 127.0.0.1 -p 15432 -U postgres
 ```
 
+The demo below reads a `customers` table. On an empty database, create it through the Sidecar:
+
+```sql
+CREATE TABLE customers (name text, email text);
+INSERT INTO customers VALUES
+  ('Ada Lovelace', 'ada@example.com'),
+  ('Grace Hopper', 'grace@example.com');
+```
+
 The Sidecar reads the wire protocol, so it needs the connection in the clear. Terminate TLS in front of it — see [Running the Sidecar](/install/cli#running-the-sidecar) for the Envoy shapes.
 
 ---
@@ -143,13 +152,18 @@ That is a real pgwire error carrying the `message` you wrote in the config, so t
 
 ## Measure before you deny
 
-`guardrails.mode` defaults to `enforce`. To measure first, set `mode: observe`: every rule is evaluated, nothing is denied, and the audit line records the rule that would have refused the statement (`guardrails.would_deny`). A staging copy of the resource works too. Read what would have been denied:
+`guardrails.mode` defaults to `enforce`. To measure first, set `mode: observe`: every rule is evaluated and no rule denies. The statement is allowed, and its `statement` event names the rule that would have refused it in `metadata["guardrails.would_deny"]`. Read what would have been denied:
 
 ```bash
-curl -s 'localhost:19002/api/events?kind=violation' | python3 -m json.tool
+curl -s 'localhost:19002/api/events?kind=statement&limit=500' | python3 -c '
+import json, sys
+for e in json.load(sys.stdin)["events"]:
+    rule = (e.get("metadata") or {}).get("guardrails.would_deny")
+    if rule:
+        print(rule, e.get("statement", ""))'
 ```
 
-Each `violation` names the rule that fired and the message the client read, so an over-broad rule is visible by name before it reaches production. For a rule you want live on production without deciding on its own, give it `action: defer` and let [OPA](/setup/configuration/hoop-sidecar/policy-rules#deferring-to-opa) allow it while you watch the findings.
+An over-broad rule is visible by name before it denies anything. Observe mode reverses rule denials only: a stream the codec cannot parse safely still denies, and so does a failed audit write unless `audit.fail_open` is set. For a rule you want live on production without deciding on its own, give it `action: defer` and let [OPA](/setup/configuration/hoop-sidecar/policy-rules#deferring-to-opa) allow it while you watch the findings.
 
 ---
 

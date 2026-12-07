@@ -43,7 +43,7 @@ Every rule takes `name`, `message` and `action` in addition to its own fields.
 </Note>
 
 <Warning>
-**A rule set that reaches a listener enforces by default.** `guardrails.mode` defaults to `enforce`. To roll out, set `guardrails.mode: observe`: every rule is evaluated, nothing is denied, and the audit line names the rule that would have refused the statement. Or hand the call to Rego with `action: defer`.
+**A rule set that reaches a listener enforces by default.** `guardrails.mode` defaults to `enforce`. To roll out, set `guardrails.mode: observe`: every rule is evaluated, no rule denies, and the statement event names the rule that would have refused it (`metadata["guardrails.would_deny"]`). Observe mode reverses rule denials only: a stream the codec cannot parse safely still denies, and so does a failed audit write unless `audit.fail_open` is set. Or hand the call to Rego with `action: defer`.
 </Warning>
 
 ---
@@ -78,7 +78,7 @@ The accordions below cover the common types. Every field of every type is in the
 
     `operation` reads the statement's **worst effect**, not its leading verb. A delete hidden in a CTE, `WITH d AS (DELETE FROM customers RETURNING *) SELECT count(*) FROM d`, reports `delete` and this rule catches it. `EXPLAIN DELETE …` reports `select`, because it only plans; `EXPLAIN ANALYZE DELETE …` reports `delete`, because it runs.
 
-    Vocabulary: `select insert update delete create drop alter truncate grant revoke call show set begin commit rollback`, plus `other` (parsed but unclassified) and `unknown` (the scanner could not finish). HTTP verbs are their own values: `get post put patch head options connect trace`. `merge`, `copy` and `explain` are not operation values, so a rule naming one matches nothing. A MERGE reports `update`, plus `delete` or `insert` when a branch does that; `COPY … FROM` reports `insert` and `COPY … TO` reports `select`; a plain `EXPLAIN` reports `select`.
+    Vocabulary: `select insert update delete create drop alter truncate grant revoke call show set begin commit rollback`, plus `other` (parsed but unclassified) and `unknown` (the scanner could not finish). HTTP verbs are their own values: `get post put patch head options connect trace`. `merge`, `copy` and `explain` are not operation values, so a rule naming one matches nothing. A MERGE reports `update`, plus `delete` or `insert` when a branch does that; `COPY … FROM` reports `insert` and `COPY … TO` reports `select`; a plain `EXPLAIN` reports `select`. On SQL listeners, `CALL`, `EXEC`, `EXECUTE` and `DO` report `unknown`, because the procedure body is not in the statement; `call` is the operation of an MCP tool call or a gRPC method. Deny procedures with a `procedure` rule, or deny `unknown`.
   </Accordion>
   <Accordion title="table — deny by relation">
     ```yaml

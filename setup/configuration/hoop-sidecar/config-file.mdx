@@ -133,7 +133,7 @@ Every lane enforces, and a `mask` block carrying rules masks. Neither is a secon
 | `audit` | Where events go and what a failed write means. |
 | `telemetry` | Metrics, traces and audit events over OTLP to a collector. Absent means off. See [OpenTelemetry](/setup/configuration/hoop-sidecar/telemetry). |
 | `pii` | The detector engine. Omit it and every supported entity is enabled. |
-| `guardrails` | Default Hoop rule set for every lane. |
+| `guardrails` | Default Hoop rule set for every lane. `mode` is `enforce` (the default) or `observe`, where every rule is evaluated, no rule denies, and the statement event names the rule that would have denied in `metadata["guardrails.would_deny"]`. |
 | `opa` | Default OPA endpoint for every lane. Omit it and no lane calls OPA. |
 | `mask` | Default response rewriting for every lane. |
 | `analyzer` | The AI risk classifier: the provider, the model, the credential, and the defaults every listener inherits. Each listener carries its own `analyzer` block beside `guardrails`. See [Risk Analysis](/setup/configuration/hoop-sidecar/risk-analysis). |
@@ -170,7 +170,7 @@ Each listener is one Envoy cluster's worth of traffic with its own enforcement s
 | `caller_token` | Admits a caller by a shared token, on an `http` or `mcp` lane with a public URL. Required: `file`, the accepted tokens one per line, and `name`, the principal on every admitted row. `header` defaults to `X-Hoop-Token`. A request without a listed token gets a 403 and reaches no upstream. Valid on `http` and `mcp` lanes only, and exclusive with `identity_header` and `google_identity`. See [Caller token](/setup/configuration/hoop-sidecar/protocols/http#caller-token) and [MCP caller token](/setup/configuration/hoop-sidecar/protocols/mcp#caller-token). |
 | `idle_timeout_sec` | Closes an idle connection. Zero disables it. |
 | `max_conns` | The connections the lane holds open at once. Unset or `0` uses 200 per listener. `-1` is unlimited. An `mcp` lane refuses a positive value, and an `ica` lane ignores it. See [Connection limit](#connection-limit). |
-| `guardrails` | Adds to the top-level rule set for this lane. |
+| `guardrails` | Adds to the top-level rule set for this lane. A `mode` set here replaces the top-level `mode`. |
 | `opa` | Replaces the top-level OPA endpoint for this lane. |
 | `mask` | Replaces the top-level mask rules for this lane. |
 | `analyzer` | This lane's AI analyzer: trigger, risk→action map, prompt, and per-lane overrides of the top-level defaults. `approvers.<level>` names who approves a level set to `require_approval`: `groups` is static, `routing` lets an AI agent on the Control Plane select the groups, the users to notify and the channels per approval request. `routing` carries `candidates` (the groups to select from; empty: every group) and `notify.slack` or `notify.teams`, each with `delivery` (`dm`, `channel` or `both`; empty: `dm`) and `channels_candidates` (the channel ids to select from; empty: every channel the integration reaches). `routing: {}` routes over every group with the notifications of today. `groups` and `routing` on one entry are refused. Needs the `analyzer_approval_routing` capability; the Control Plane refuses to serve `routing` to an older Sidecar. See [AI routing of approval requests](/setup/configuration/hoop-sidecar/risk-analysis#ai-routing-of-approval-requests). |

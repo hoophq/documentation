@@ -41,7 +41,7 @@ const createMDXContent = (connection) => {
 
   return `---
 title: "${connection.name}"
-description: "${connection.description}"
+description: "Gateway: ${connection.description}"
 category: "${connection.category}"
 ---
 

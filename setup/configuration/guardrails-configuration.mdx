@@ -110,13 +110,17 @@ The engine decides the syntax. On **Microsoft Presidio**, patterns are compiled 
 | `\A` | Start of the query | `\ASELECT` only matches SELECT at the very start |
 | `$` | End of a line | `;\s*$` matches a semicolon at the end of any line |
 | `.*` | Any characters, line breaks included | `SELECT.*FROM` matches anything between |
-| `(?!...)` | Negative lookahead | `(?!.*WHERE)` means "not followed by WHERE" |
+| `(?!...)` | Negative lookahead, Presidio only | `(?!.*WHERE)` means "not followed by WHERE" |
 
 <Warning>
 Presidio compiles every pattern with the flags `i`, `m` and `s` on: matching ignores case, `.` crosses line breaks, and `^` and `$` match at every line, not only at the start and end of the query. Use `\A` for the start of the query. A rule that starts with `^` and looks ahead for a word the query does not contain, such as `^(?![\s\S]*\bpg_catalog\b)`, scans the rest of the query again from every line: on a query of a few thousand lines the check runs past its timeout and the query is blocked. Start such a rule with `\A`, and scope rules by statement with `[^;]*`. See [SQL Guardrail Recipes](/setup/configuration/guardrails-sql-recipes) for the full explanation.
 </Warning>
 
 ### Common Patterns
+
+<Note>
+The WHERE and LIMIT patterns below use lookahead, so they compile only on Presidio (`DLP_PROVIDER=mspresidio`). The built-in engine rejects them.
+</Note>
 
 **Block UPDATE without WHERE:**
 ```regex
@@ -261,7 +265,13 @@ To set priority:
 
 ## Environment Variables
 
-Guardrails need no environment variable on the built-in engine. To evaluate them through Presidio, set these on the gateway. Live Data Masking shares them:
+The web app lets you assign guardrails to resource roles only when the gateway has a usable `DLP_PROVIDER`:
+
+- `alcatraz`: no other variable. Guardrails run on the built-in engine.
+- Unset or `gcp`: also set `GOOGLE_APPLICATION_CREDENTIALS_JSON`.
+- `mspresidio`: also set both Presidio URLs below. Guardrails run through Presidio.
+
+The Presidio variables, shared with Live Data Masking:
 
 | Variable | Description | Example |
 |----------|-------------|---------|
