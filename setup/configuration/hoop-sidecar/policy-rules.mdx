@@ -339,6 +339,8 @@ On an [MCP lane](/setup/configuration/hoop-sidecar/protocols/mcp#resources-and-p
 
 Globs work as in `mcp_tool`. The rule also reads the URI with its escapes decoded and its dot segments resolved. A deny matches either form, and an allow needs both: `file:///tmp/../etc/passwd` matches `file:///etc/*`. A `file:` URI is also judged by its path alone, as `file:///<path>`, whatever its host: `file:/etc/passwd`, `file://localhost/etc/passwd` and `file://fileserver/etc/passwd` match too.
 
+A URI is also judged as a WHATWG parser such as Node's `new URL` reads it: outer spaces and controls trimmed, tabs and line breaks removed, `\` read as `/` in `file`, `http(s)`, `ws(s)` and `ftp` URIs, and `file:etc/passwd` read as `file:///etc/passwd`. A rule can block more than the server would: `%2F` is judged as `/` in any scheme.
+
 Case counts: `file:///ETC/passwd` does not match `file:///etc/*`. In front of a case-insensitive file system, use `allow`.
 
 The lane also leaves every resource the rule denies out of `resources/list`. With `action: defer`, the rule hides nothing.
