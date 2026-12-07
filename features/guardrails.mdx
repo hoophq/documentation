@@ -43,7 +43,7 @@ Every rule takes `name`, `message` and `action` in addition to its own fields.
 </Note>
 
 <Warning>
-**A rule set that reaches a listener enforces by default.** `guardrails.mode` defaults to `enforce`. To roll out, set `guardrails.mode: observe`: every rule is evaluated, no rule denies, and the statement event names the rule that would have refused it (`metadata["guardrails.would_deny"]`). Observe mode reverses rule denials only: a stream the codec cannot parse safely still denies, and so does a failed audit write unless `audit.fail_open` is set. Or hand the call to Rego with `action: defer`.
+**A rule set that reaches a listener enforces by default.** `guardrails.mode` defaults to `enforce`. To roll out, set `guardrails.mode: observe`: every rule is evaluated, no rule denies, and the statement event names the rule that would have refused it (`metadata["guardrails.would_deny"]`). Observe mode applies to the whole listener: no guardrail rule, inherited ones included, no OPA decision (even a fail-closed one when OPA is unreachable) and no AI analyzer verdict denies. Only a stream the codec cannot parse safely, and a failed audit write without `audit.fail_open`, still deny. Or hand the call to Rego with `action: defer`.
 </Warning>
 
 ---

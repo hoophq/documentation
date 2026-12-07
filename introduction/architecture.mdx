@@ -102,7 +102,7 @@ Set the Control Plane's address in the Sidecar's configuration file. The credent
 control_plane_url: https://hoop.your-company.com
 ```
 
-Configuration is pulled rather than pushed, so a change made centrally reaches a Sidecar on its next heartbeat, within a minute. Rule changes, including guardrails, masking, PII, OPA and a listener's analyzer block, are applied in place. A listener added or removed starts or stops in place when every listener has a name. A restart is required for a change to a running listener's own fields (address, upstream, protocol, TLS), to audit, admin or log level, for an added `ica` listener, for any listener added to a process that runs an `ica` listener, for two added listeners with one name, and for a renamed listener. The Sidecar logs `restart to apply it` and keeps serving the previous configuration until then.
+Configuration is pulled rather than pushed, so a change made centrally reaches a Sidecar on its next heartbeat, within a minute. Rule changes, including guardrails, masking, PII, OPA and a listener's analyzer block, are applied in place. One exception: turning masking on or off on a `grpc`, `spanner` or `ssh` listener requires a restart. A listener added or removed starts or stops in place when every listener has a name. A restart is required for a change to a running listener's own fields (address, upstream, protocol, TLS), to audit, admin or log level, for an added `ica` listener, for any listener added to a process that runs an `ica` listener, for two added listeners with one name, and for a renamed listener. The Sidecar logs `restart to apply it` and keeps serving the previous configuration until then.
 
 <Note>
 Because this is plain HTTPS to one hostname on one port, an egress proxy or a TLS-terminating gateway carries it without special handling. Neither side needs the other's physical address.
@@ -177,7 +177,7 @@ Listeners are configured independently of one another:
 
 - **Transports are independent.** Moving `billing` to a socket leaves `appdb` on its TCP port. Guardrails, masking and audit behave the same either way, because the gate reads a connection without asking what kind it is.
 - **Protocols are independent.** Any mix of `postgres`, `mysql`, `mssql`, `oracle`, `mongodb`, `clickhouse`, `http`, `grpc`, `spanner`, `ssh`, `mcp` and `ica` runs in one process, each with its own rules and its own audit trail. One exception: an `ica` listener and the `pii.ner` block cannot share a process while both use the ONNX Runtime backend (`ort`).
-- **Rules are per listener.** Top-level guardrails and masking are defaults that every listener inherits, and any listener can override them. A strict production database and a permissive staging one can run in the same process.
+- **Rules are per listener.** Top-level guardrails and masking are defaults that every listener inherits, and any listener can override them. An `ica` listener accepts no guardrail or mask rules: write `guardrails: {rules: []}` and `mask: {rules: []}` on it to opt out of top-level ones. A strict production database and a permissive staging one can run in the same process.
 
 <Warning>
 `admin.listen` serves only the probes and the token-gated ICA `POST /v1/drain`. The read routes are on `admin.api_listen`, off unless set. They have no authentication of their own and serve every statement every user ran. Bind `api_listen` to loopback, or place it behind whatever already gates your audit trail. Do not expose it on a data port.
