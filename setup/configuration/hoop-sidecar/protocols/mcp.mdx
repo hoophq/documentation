@@ -104,7 +104,9 @@ guardrails:
     - {name: reviews-only, type: mcp_prompt, allow: ["review_*"]}
 ```
 
-A URI is judged in two forms: as sent, and with its escapes decoded and its dot segments resolved. A deny matches either form. An allow needs both. So `file:///tmp/../etc/passwd` and `file:///%65tc/passwd` match `file:///etc/*`.
+A URI is judged in two forms: as sent, and with its escapes decoded and its dot segments resolved. A deny matches either form. An allow needs both. So `file:///tmp/../etc/passwd` and `file:///%65tc/passwd` match `file:///etc/*`. A `file:` URI is also judged as `file:///<path>`, so `file:/etc/passwd` and `file://localhost/etc/passwd` match too.
+
+Case counts: `file:///ETC/passwd` does not match `file:///etc/*`. In front of a case-insensitive file system, use `allow`.
 
 An enforcing rule leaves its denied entries out of `resources/list` and `prompts/list`. With `action: defer`, the rule hides nothing, and OPA decides each request.
 
