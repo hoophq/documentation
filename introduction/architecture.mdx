@@ -102,7 +102,7 @@ Set the Control Plane's address in the Sidecar's configuration file. The credent
 control_plane_url: https://hoop.your-company.com
 ```
 
-Configuration is pulled rather than pushed, so a change made centrally reaches a Sidecar on its next heartbeat — within a minute. Rule changes, including guardrails, masking, PII, OPA and a listener's analyzer block, are applied in place. A change to listeners, audit, admin or log level requires a restart.
+Configuration is pulled rather than pushed, so a change made centrally reaches a Sidecar on its next heartbeat, within a minute. Rule changes, including guardrails, masking, PII, OPA and a listener's analyzer block, are applied in place. A listener added or removed starts or stops in place. A change to a running listener's own fields (address, upstream, protocol, TLS), or to audit, admin or log level, requires a restart.
 
 <Note>
 Because this is plain HTTPS to one hostname on one port, an egress proxy or a TLS-terminating gateway carries it without special handling. Neither side needs the other's physical address.
