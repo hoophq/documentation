@@ -41,11 +41,14 @@ const createMDXContent = (connection) => {
 
   return `---
 title: "${connection.name}"
-description: "${connection.description}"
+description: "Gateway: ${connection.description}"
 category: "${connection.category}"
 ---
 
 import { ConnectionTemplate } from '/snippets/connection-template.jsx';
+import GatewayFallback from '/snippets/GatewayFallback.mdx';
+
+<GatewayFallback />
 
 ${coverImage ?
 `<Frame>

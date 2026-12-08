@@ -100,7 +100,7 @@ flowchart LR
 Or, if you already run something that owns the network path and identity — Envoy is the common choice in bigger environments — put that in front instead. That's entirely optional, and it's covered at the end of this page in [Optional: Put Envoy in Front](#optional-put-envoy-in-front).
 
 <Note>
-This runs with no gateway, no agent, and no control-plane database. One config file is the whole setup — nothing above needs a hoop.dev account.
+This runs with no gateway, no agent, and no control-plane database. One config file is the whole setup. On the free plan the first run logs in once, so an admin approves it in the web app; see [Step 3](#step-3-run-it).
 </Note>
 
 ---
@@ -203,7 +203,7 @@ listeners:
 Guardrails, masking and audit behave as they do on a Postgres lane. Two differences belong to the protocol: the client's TLS is TDS 8.0, which Envoy terminates with a plain listener, and the hop to SQL Server stays plaintext because the Linux build accepts no TLS shape the Sidecar can originate. Both are covered in [Kerberos and SQL Server](/setup/configuration/hoop-sidecar/kerberos). What each protocol decodes, refuses and masks has a page of its own under [Protocols](/setup/configuration/hoop-sidecar/protocols/postgres).
 
 <Warning>
-**A lane always enforces.** There is no observe-only switch: a rule you write denies from the first statement that matches it. Deploy a new rule set against a staging listener, or [validate](#step-2-validate-before-you-deploy) and read `/api/events?kind=violation` there, before it fronts production.
+**A listener enforces by default.** A rule you write denies from the first statement that matches it. To measure a new rule set on production first, set `guardrails.mode: observe` on that listener: rules are evaluated and none denies. The mode covers every rule on the listener, inherited ones included, so rules that enforce today stop enforcing during the dry run. See [Measure before you deny](/introduction/quickstart#measure-before-you-deny). Or run it against a staging listener and read `/api/events?kind=violation` there.
 </Warning>
 
 <Note>

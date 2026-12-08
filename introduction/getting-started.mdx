@@ -18,7 +18,9 @@ Most proxies see bytes. Hoop sees statements. It speaks Postgres, ClickHouse, SQ
 
 **Start with one Sidecar.** One binary and one config file, running next to the resource it protects.
 
-**Grow into a fleet.** When one Sidecar becomes fifty, the Control Plane pushes your rules to all of them from one place. It ships with Hoop Enterprise.
+**Grow into a fleet.** When one Sidecar becomes fifty, the Control Plane pushes your rules to all of them from one place. The hosted Control Plane at `use.hoop.dev` runs the free tier. A fleet, or your own Control Plane, needs Hoop Enterprise.
+
+**The Sidecar needs no gateway, no agent and no Presidio.** The gateway still ships, as the fallback for what the Sidecar does not cover: human access with per-user identity, session replay, RDP, AWS SSM and generic TCP. See [Sidecar or Gateway](/introduction/sidecar-or-gateway).
 
 ---
 

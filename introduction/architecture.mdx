@@ -9,6 +9,8 @@ The Sidecar runs next to a resource and carries user traffic. The Control Plane 
 
 This page describes each component, the connections between them, the ports involved, and what each tier needs in order to scale.
 
+There is no gateway, no agent and no Presidio in this picture. The gateway is a separate deployment, the fallback for what the Sidecar does not cover; see [Sidecar or Gateway](/introduction/sidecar-or-gateway).
+
 ---
 
 ## Overview
@@ -31,7 +33,7 @@ The diagram shows two networks. On the left, clients reach a Sidecar, and the Si
 Three properties follow from this shape:
 
 - **The Sidecar connects outbound.** The Control Plane never opens a connection to a Sidecar, so a Sidecar host needs no inbound firewall rule — including behind NAT, in a private subnet, or on a laptop.
-- **User traffic stays on the Sidecar.** Statements, result sets and audit records are never sent to the Control Plane. The Control Plane sends configuration out and receives a periodic check-in.
+- **User traffic stays on the Sidecar.** Result sets never reach the Control Plane. Statements and audit records stay on the Sidecar unless the feature flag `experimental.sidecar_session_events` sends sessions to the Control Plane. A statement held for [review](/setup/configuration/hoop-sidecar/agent-approvals) is the exception: the Sidecar files it with the Control Plane so approvers can read it. Otherwise the Control Plane sends configuration out and receives a periodic check-in.
 - **Only the database holds state.** The Sidecar keeps per-connection state and the Control Plane keeps none, so durable state lives in PostgreSQL alone.
 
 <Note>
@@ -55,7 +57,7 @@ A single binary that sits between a client and one or more protected resources. 
 
 ### Control Plane
 
-Serves the HTTP API and the web app, and answers a Sidecar that asks for its configuration. It carries no user traffic: there is no gRPC listener, there are no protocol proxies, and it holds no sessions.
+Serves the HTTP API and the web app, and answers a Sidecar that asks for its configuration. Sidecars send it no user traffic. It is the gateway binary started with `hoop start control-plane`, so the process also opens the gateway's gRPC port `8010`; a Sidecar never uses that port, so a Sidecar-only deployment need not expose it.
 
 ### PostgreSQL
 
@@ -100,7 +102,7 @@ Set the Control Plane's address in the Sidecar's configuration file. The credent
 control_plane_url: https://hoop.your-company.com
 ```
 
-Configuration is pulled rather than pushed, so a change made centrally reaches a Sidecar on its next heartbeat — within a minute. Rule changes, including guardrails, masking, PII, OPA and a listener's analyzer block, are applied in place. A change to listeners, audit, admin or log level requires a restart.
+Configuration is pulled rather than pushed, so a change made centrally reaches a Sidecar on its next heartbeat, within a minute. Rule changes, including guardrails, masking, PII, OPA and a listener's analyzer block, are applied in place. One exception: turning masking on or off on a `grpc`, `spanner` or `ssh` listener requires a restart. A listener added or removed starts or stops in place when every listener has a name. A restart is required for a change to a running listener's own fields (address, upstream, protocol, TLS), to audit, admin or log level, for an added `ica` listener, for any listener added to a process that runs an `ica` listener, for two added listeners with one name, and for a renamed listener. The Sidecar logs `restart to apply it` and keeps serving the previous configuration until then.
 
 <Note>
 Because this is plain HTTPS to one hostname on one port, an egress proxy or a TLS-terminating gateway carries it without special handling. Neither side needs the other's physical address.
@@ -116,7 +118,7 @@ The Control Plane connects to PostgreSQL at startup and keeps all of its state t
 |---|---|
 | Direction | Control Plane → PostgreSQL |
 | Port | `5432` |
-| Configured by | `POSTGRES_DB_URI`, the only database setting |
+| Configured by | `POSTGRES_DB_URI`; `POSTGRES_MAX_OPEN_CONNS` caps the connection pool |
 | Required | yes — migrations and the organization bootstrap run before the HTTP listener opens |
 | Encryption | TLS by the connection string; append `?sslmode=disable` if your database cannot use TLS |
 
@@ -174,8 +176,8 @@ Both transports carry the same traffic. They differ in who can reach the listene
 Listeners are configured independently of one another:
 
 - **Transports are independent.** Moving `billing` to a socket leaves `appdb` on its TCP port. Guardrails, masking and audit behave the same either way, because the gate reads a connection without asking what kind it is.
-- **Protocols are independent.** Any mix of `postgres`, `mysql`, `mssql`, `mongodb`, `http`, `ssh`, `grpc`, `spanner`, `bigquery` and `mcp` runs in one process, each with its own rules and its own audit trail.
-- **Rules are per listener.** Top-level guardrails and masking are defaults that every listener inherits, and any listener can override them. A strict production database and a permissive staging one can run in the same process.
+- **Protocols are independent.** Any mix of `postgres`, `mysql`, `mssql`, `oracle`, `mongodb`, `clickhouse`, `http`, `grpc`, `spanner`, `ssh`, `mcp` and `ica` runs in one process, each with its own rules and its own audit trail. One exception: an `ica` listener and the `pii.ner` block cannot share a process while both use the ONNX Runtime backend (`ort`).
+- **Rules are per listener.** Top-level guardrails and masking are defaults that every listener inherits, and any listener can override them. An `ica` listener accepts no guardrail or mask rules: write `guardrails: {rules: []}` and `mask: {rules: []}` on it to opt out of top-level ones. A strict production database and a permissive staging one can run in the same process.
 
 <Warning>
 `admin.listen` serves only the probes and the token-gated ICA `POST /v1/drain`. The read routes are on `admin.api_listen`, off unless set. They have no authentication of their own and serve every statement every user ran. Bind `api_listen` to loopback, or place it behind whatever already gates your audit trail. Do not expose it on a data port.
@@ -269,7 +271,7 @@ No rule is needed for Control Plane → Sidecar. The Control Plane never opens a
     Issue a token, point a Sidecar at the Control Plane, and confirm the handshake.
   </Card>
   <Card title="Install the Control Plane" icon="server" href="/control-plane/install">
-    Docker Compose, Kubernetes and AWS.
+    Docker Compose and Kubernetes.
   </Card>
   <Card title="Environment Variables" icon="list" href="/control-plane/environment-variables">
     `POSTGRES_DB_URI`, `API_URL`, TLS and the identity provider.
