@@ -110,7 +110,7 @@ A URI is also judged as a WHATWG parser such as Node's `new URL` reads it: outer
 
 A deny list is best effort: a server can read one resource by URIs these forms do not cover. The host and the path are compared as sent, so `https://EXAMPLE.com/secret/x`, `https://example.com:443/secret/x`, a percent-encoded host and `https://me@example.com/secret/x` do not match `https://example.com/secret/*`, and `file:///ETC/passwd` does not match `file:///etc/*`. To keep a lane to known URIs, use `allow`: every form must match it, so such a URI is refused.
 
-An enforcing rule leaves its denied entries out of `resources/list` and `prompts/list`. With `action: defer`, the rule hides nothing, and OPA decides each request.
+An enforcing rule leaves its denied entries out of `resources/list` and `prompts/list`. With `action: defer`, the rule hides nothing, and OPA decides each request: without OPA, a deferring rule denies the request.
 
 When a rule can shorten a list, a list result the lane cannot read is withheld with `-32010` and recorded as `mcp_list_unreadable`. The session stays open. A list no rule shortens passes as the server sent it.
 
@@ -182,7 +182,7 @@ Each `resources/read`, `prompts/get`, `resources/list`, `resources/templates/lis
 | `prompts/get` | `get` | the name, with its arguments JSON on the next line | `mcp.prompt` |
 | a list | `show` | the method | none |
 
-So a `deny_words_list` or `pattern_match` rule a lane inherits also reads URIs and prompt arguments, and an `operation: [get]` rule refuses every read and prompt.
+So a `deny_words_list` or `pattern_match` rule a lane inherits also reads URIs and prompt arguments, and a `type: operation` rule with `operations: [get]` refuses every read and prompt.
 
 A `table` rule never matches the catalog or these requests, `require_table_match` included. The AI analyzer skips these requests.
 
