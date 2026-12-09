@@ -157,7 +157,7 @@ A key the block does not map, such as `allowed_tools` (an `mcp_tool` rule instea
 
 ## What the rules read
 
-Each `tools/call` is one statement: `operation: call`, `tables: [<tool>]` in lower case, the text `<tool>` with its arguments JSON on the next line, and the metadata `mcp.method`, `mcp.tool` and `mcp.session`.
+Each `tools/call` is one statement: `operation: call`, `tables: [<tool>]` in lower case, the text `<tool>` with its arguments JSON on the next line, and the metadata `mcp.method`, `mcp.tool`, `mcp.session` and `text.json_offset` (the byte where the arguments start).
 
 A call to a [SQL tool](#sql-tools) adds one statement per SQL statement in its argument.
 
@@ -171,6 +171,8 @@ guardrails:
 ```
 
 The metadata names the tool in the audit trail and in OPA's input.
+
+`deny_words_list`, `pattern_match` and `pii` rules read the arguments as the client sent them, and again as the server reads them: each JSON string with only the escapes JSON requires, key order and whitespace kept. So `{"path":"\/etc\/passwd"}` matches the word `/etc/passwd`. A string that holds JSON is decoded one level only. The audit and OPA keep the arguments as sent.
 
 Each `tools/list` is one catalog statement: `direction: server`, `operation: show`, no tables, one `<name>: <description>` line per tool.
 
@@ -254,7 +256,15 @@ With an `opa` block, the lane consults OPA on every call, on every request in [W
 ```json
 {"protocol": "mcp", "direction": "client", "operation": "call",
  "tables": ["get_file_contents"], "statement": "get_file_contents\n{\"path\":\"README.md\"}",
- "metadata": {"mcp.method": "tools/call", "mcp.tool": "get_file_contents", "mcp.session": "<id>"}}
+ "metadata": {"mcp.method": "tools/call", "mcp.tool": "get_file_contents", "mcp.session": "<id>", "text.json_offset": "18"}}
+```
+
+`statement` keeps the arguments as sent. Decode them in Rego. `substring` counts characters, not bytes, so strip the tool name instead of using the offset. A call without arguments has no `text.json_offset`, so `args` is undefined:
+
+```rego
+args := json.unmarshal(trim_prefix(input.statement, concat("", [input.metadata["mcp.tool"], "\n"]))) if {
+	input.metadata["text.json_offset"]
+}
 ```
 
 OPA without an answer denies a call or a request, unless `opa.fail_open`.
