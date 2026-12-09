@@ -89,7 +89,7 @@ database legs use separate settings.
 
 | Leg | Options |
 |---|---|
-| client → lane | Plaintext. The lane refuses `downstream_tls` on MySQL. |
+| client → lane | Plaintext. The lane refuses `downstream_tls` on MySQL, unless it holds a [`credentials`](/setup/configuration/hoop-sidecar/credential-injection#mysql) pool. |
 | lane → database | Plaintext when `upstream_tls` is absent, or verified TLS when the block is present. |
 
 Use `--ssl-mode=DISABLED` for a client command that must work with either

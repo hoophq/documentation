@@ -104,6 +104,7 @@
                   "setup/configuration/hoop-sidecar/agent-approvals",
                   "setup/configuration/hoop-sidecar/components",
                   "setup/configuration/hoop-sidecar/telemetry",
+                  "setup/configuration/hoop-sidecar/credential-injection",
                   "setup/configuration/hoop-sidecar/kerberos",
                   {
                     "group": "Protocols",

@@ -573,7 +573,7 @@ Ports here are literal. The chart does not read them from `config.listeners`, so
 <Warning>
 **Before setting `type: LoadBalancer`.**
 
-The Sidecar terminates no client TLS unless the lane sets `downstream_tls`, and that is accepted on **postgres, clickhouse, http, grpc, spanner and mcp only**. On mysql, mssql and mongodb it is refused at startup, so those lanes are always plaintext — a public load balancer in front of one of them puts credentials and query results in the clear on the internet.
+The Sidecar terminates no client TLS unless the lane sets `downstream_tls`, and that is accepted on **postgres, clickhouse, http, grpc, spanner and mcp only**, plus mysql when the lane holds a [`credentials`](/setup/configuration/hoop-sidecar/credential-injection) pool. On mssql, mongodb and any other mysql lane it is refused at startup, so those lanes are always plaintext — a public load balancer in front of one of them puts credentials and query results in the clear on the internet.
 
 Expose a lane publicly only when the lane terminates TLS itself, or when something in front of it does: Envoy, an ingress controller, a service mesh. `loadBalancerSourceRanges` narrows who can reach it; it does not encrypt anything.
 </Warning>
@@ -706,6 +706,32 @@ credential file is readable by group or other:
 
 A CA certificate is public and needs no such mode. An analyzer credential does.
 </Warning>
+
+### Credential Mounts
+
+For the files a listener's [credential pool](/setup/configuration/hoop-sidecar/credential-injection) reads. Each `credentials.secretMounts` entry becomes one Secret volume and one read-only mount:
+
+```yaml
+credentials:
+  secretMounts:
+    - name: appdb-rw
+      secretName: appdb-rw           # keys: user, password
+      mountPath: /run/secrets/appdb-rw
+```
+
+`name`, `secretName` and `mountPath` are required. `defaultMode` defaults to `0400`, the mode the Sidecar accepts for a credential file. Use this block for `secret_files`, `x509` and a Kerberos keytab. `extraVolumes` can mount the same Secret, but there the mode is yours to remember.
+
+Two sources read something other than a Secret file:
+
+| Value | Purpose |
+|---|---|
+| `kerberos.ccache.hostPath` | A Kerberos credential cache a node-level `sssd` or `kinit` keeps fresh. A directory or one file. |
+| `kerberos.ccache.secretName` | A Secret holding a long-lived credential cache, mounted `0400`. Set this or `hostPath`, not both. |
+| `kerberos.ccache.mountPath` | Where the cache lands, read-only. Default `/run/krb5`. |
+| `spiffe.enabled` | `true` mounts the SPIFFE Workload API socket read-only at `/run/spire/sockets` and sets `SPIFFE_ENDPOINT_SOCKET`. Default `false`. |
+| `spiffe.socketHostPath` | The node directory the SPIRE agent binds, mounted with `hostPath`. Empty uses the SPIFFE CSI driver (`csi.spiffe.io`). |
+
+See [Credential Injection](/setup/configuration/hoop-sidecar/credential-injection#kubernetes) for a full values file.
 
 ### Service Account
 
@@ -847,6 +873,8 @@ There is no startable default. Rather than ship a Deployment that crash-loops, t
 | `controlPlane.url` with no token | The handshake is refused without it |
 | `controlPlane.token` with no URL | A token that does nothing surprises you the day you rely on it |
 | `config.admin.listen` missing or not on 19000 | The probes would poll a closed port |
+| A `credentials.secretMounts` entry missing `name`, `secretName` or `mountPath`, or reusing a `name` | The mount would be incomplete, or two volumes would share one name |
+| `spiffe.socketHostPath` without `spiffe.enabled` | The path would mount nothing |
 
 ## Generating Manifests
 
