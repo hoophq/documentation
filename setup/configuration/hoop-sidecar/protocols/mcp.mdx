@@ -3,7 +3,7 @@ title: "MCP"
 description: "A protocol: mcp lane in front of one remote MCP server: tool policy, SQL tools, guardrails, OPA, result masking, the AI analyzer, metrics and one audited session per MCP session"
 ---
 
-A `protocol: mcp` lane terminates MCP streamable HTTP on `/mcp` and forwards to one remote MCP server over `streamable-http` or `sse`. It hides the tools a rule denies, judges each `tools/call` with the lane's guardrails, OPA and AI analyzer, masks tool and resource results, and records one Sidecar session per MCP session.
+A `protocol: mcp` lane terminates MCP streamable HTTP on `/mcp` and forwards to one remote MCP server over `streamable-http` or `sse`. It hides the tools, resources and prompts a rule denies, judges each `tools/call`, `resources/read` and `prompts/get` with the lane's guardrails and OPA, rates each `tools/call` with the AI analyzer, masks tool, resource and prompt results, and records one Sidecar session per MCP session.
 
 The lane embeds [mcpproxy](https://github.com/hoophq/mcpproxy) and ships in Sidecar 1.289.0 and later. A Sidecar build without the MCP engine refuses the lane at `-validate`.
 
@@ -51,8 +51,8 @@ The MCP client points at `http://127.0.0.1:18901/mcp`.
 | `identity_header` | none | The header whose value names the caller. See [Auth](#auth). |
 | `caller_token` | none | Admits only a caller that sends a listed token. See [Caller token](#caller-token). |
 | `downstream_tls` | none | Terminates the client's TLS at the lane: `cert_file` and `key_file`. HTTP/1.1 over TLS 1.2 or later. |
-| `guardrails`, `opa` | the top-level blocks | The rules and OPA for this lane. `mcp_tool` rules decide which tools it offers. |
-| `mask` | the top-level block | The mask rules for tool and resource results. See [Masking](#masking). |
+| `guardrails`, `opa` | the top-level blocks | The rules and OPA for this lane. `mcp_tool`, `mcp_resource` and `mcp_prompt` rules decide which tools, resources and prompts it offers. |
+| `mask` | the top-level block | The mask rules for tool, resource and prompt results. See [Masking](#masking). |
 | `analyzer` | none | A model rates each tool call. The provider and model come from the top-level `analyzer` section. See [AI analyzer](#ai-analyzer). |
 | `mcp_gateway` | none | The upstream transport and the session policy. See below. |
 
@@ -90,6 +90,41 @@ The rule reads the real tool name, not the name `overrides` gives it.
 An `mcp_tool` rule in the top-level `guardrails` reaches every mcp lane, and other lanes ignore it. A lane's own rules run first and the top-level ones after them; `rules: []` on the lane drops the top-level ones.
 
 A rule edit applies without a restart and ends the open MCP sessions; the next session gets the new catalog. On a managed sidecar, the Guardrails page of the control plane offers it as the rule type **MCP tool** on an MCP listener, from version 1.300.0.
+
+---
+
+## Resources and prompts
+
+A guardrail rule of type `mcp_resource` judges a `resources/read` by its URI. A rule of type `mcp_prompt` judges a `prompts/get` by the prompt name. Each rule sets its deny list (`resources` or `prompts`) or `allow`, not both. Globs work as in `mcp_tool`.
+
+```yaml config.yaml
+guardrails:
+  rules:
+    - {name: no-etc, type: mcp_resource, resources: ["file:///etc/*", "secret://*"]}
+    - {name: reviews-only, type: mcp_prompt, allow: ["review_*"]}
+```
+
+A URI is judged as sent, and with its scheme lowercased, its escapes decoded and its dot segments resolved. A deny matches any form. An allow needs all. So `SECRET://db` matches `secret://*`, and `file:///tmp/../etc/passwd` and `file:///%65tc/passwd` match `file:///etc/*`. A `file:` URI is also judged by its path alone, as `file:///<path>`, whatever its host: `file:/etc/passwd`, `file://localhost/etc/passwd` and `file://fileserver/etc/passwd` match too.
+
+A URI is also judged as a WHATWG parser such as Node's `new URL` reads it: outer spaces and controls trimmed, tabs and line breaks removed, `\` read as `/` in `file`, `http(s)`, `ws(s)` and `ftp` URIs, and `file:etc/passwd` read as `file:///etc/passwd`, and `https:host/x` as `https://host/x`. A rule can block more than the server would: `%2F` is judged as `/` in any scheme.
+
+A deny list is best effort: a server can read one resource by URIs these forms do not cover. The host and the path are compared as sent, so `https://EXAMPLE.com/secret/x`, `https://example.com:443/secret/x`, a percent-encoded host and `https://me@example.com/secret/x` do not match `https://example.com/secret/*`, and `file:///ETC/passwd` does not match `file:///etc/*`. To keep a lane to known URIs, use `allow`: every form must match it, so such a URI is refused.
+
+An enforcing rule leaves its denied entries out of `resources/list` and `prompts/list`. With `action: defer`, the rule hides nothing, and OPA decides each request: without OPA, a deferring rule denies the request.
+
+When a rule can shorten a list, a list result the lane cannot read is withheld with `-32010` and recorded as `mcp_list_unreadable`. The session stays open. A list no rule shortens passes as the server sent it.
+
+`resources/templates/list` is not filtered. A read of a templated URI is judged as any other read.
+
+A denied request gets JSON-RPC error `-32010` with `denied by the hoop sidecar (rule <name>): <message>`. The server never sees it.
+
+Params without a string `uri` or `name`, or with keys that differ only in case, are refused as invalid params (`-32602`) and recorded as `mcp_invalid_params`.
+
+Each type reads only its own requests. An `mcp_tool` allow list does not refuse a read or a prompt.
+
+Top-level rules and rule edits work as for `mcp_tool`. A Control Plane serves these rules only to a Sidecar that reports the type. The Guardrails page offers them as **MCP resource** and **MCP prompt** on an MCP listener.
+
+Other rule types and OPA judge these requests too. See [What the rules read](#what-the-rules-read) and [OPA](#opa).
 
 ---
 
@@ -139,7 +174,17 @@ Each `tools/list` is one catalog statement: `direction: server`, `operation: sho
 
 Rules and OPA judge the catalog too, and a hit ends the session. A `deny_words_list` word in a tool description ends it. They read the catalog after `overrides`: a replaced description is what they see.
 
-A `table` rule never matches the catalog, `require_table_match` included.
+Each `resources/read`, `prompts/get`, `resources/list`, `resources/templates/list` and `prompts/list` is one statement, `direction: client`. Rules and OPA judge it before the server sees it:
+
+| Request | `operation` | Text | Metadata beside `mcp.method` and `mcp.session` |
+|---|---|---|---|
+| `resources/read` | `get` | the URI | `mcp.resource` |
+| `prompts/get` | `get` | the name, with its arguments JSON on the next line | `mcp.prompt` |
+| a list | `show` | the method | none |
+
+So a `deny_words_list` or `pattern_match` rule a lane inherits also reads URIs and prompt arguments, and a `type: operation` rule with `operations: [get]` refuses every read and prompt.
+
+A `table` rule never matches the catalog or these requests, `require_table_match` included. The AI analyzer skips these requests.
 
 [Policy Rules](/setup/configuration/hoop-sidecar/policy-rules) describes each rule type.
 
@@ -202,13 +247,23 @@ A Sidecar managed by a Control Plane gets `sql` only when it reports the `mcp_sq
 
 ## OPA
 
-With an `opa` block, the lane consults OPA on every call and on the catalog. The input for a call, beside the `context` every lane sends:
+With an `opa` block, the lane consults OPA on every call, on every request in [What the rules read](#what-the-rules-read) and on the catalog. The input for a call, beside the `context` every lane sends:
 
 ```json
 {"protocol": "mcp", "direction": "client", "operation": "call",
  "tables": ["get_file_contents"], "statement": "get_file_contents\n{\"path\":\"README.md\"}",
  "metadata": {"mcp.method": "tools/call", "mcp.tool": "get_file_contents", "mcp.session": "<id>"}}
 ```
+
+OPA without an answer denies a call or a request, unless `opa.fail_open`.
+
+<Warning>
+Older Sidecar builds did not send `resources/read`, `prompts/get` or a list request to OPA. A policy that allows only some tools by `mcp.tool` now denies these requests too. To keep them open, allow them by method:
+
+```rego
+allow if input.metadata["mcp.method"] in {"resources/list", "resources/templates/list", "resources/read", "prompts/list", "prompts/get"}
+```
+</Warning>
 
 `responses: false` keeps the catalog from OPA:
 
@@ -222,14 +277,19 @@ With an `opa` block, the lane consults OPA on every call and on the catalog. The
 
 ## Masking
 
-The lane masks tool and resource results with its [mask rules](/setup/configuration/hoop-sidecar/config-file#masking). It masks these strings of a `tools/call`, `resources/read` and `tasks/result` result:
+The lane masks tool, resource and prompt results with its [mask rules](/setup/configuration/hoop-sidecar/config-file#masking). It masks these strings of a `tools/call`, `resources/read` and `tasks/result` result:
 
 - `content[].text`
 - `content[].resource.text`, an embedded resource
 - `contents[].text`
 - every string of `structuredContent`, up to 128 levels deep
 
-Object keys, numbers and other fields are not masked: the client reads them as protocol. Prompts and upstream error messages are not masked.
+It masks these strings of a `prompts/get` result:
+
+- `messages[].content.text`
+- `messages[].content.resource.text`, an embedded resource
+
+Object keys, numbers and other fields are not masked: the client reads them as protocol. Prompt descriptions and upstream error messages are not masked.
 
 Sidecar 1.304.0 and later. Older builds refuse a `mask` block on the lane and do not mask inherited rules.
 
@@ -250,7 +310,7 @@ Sidecar 1.304.0 and later. Older builds refuse a `mask` block on the lane and do
 
 ## AI analyzer
 
-An `analyzer` block, or an `ai_analysis` rule, classifies each `tools/call`. See [Risk Analysis](/setup/configuration/hoop-sidecar/risk-analysis) for the block. The model reads the tool name and the arguments JSON, cut to `max_input_bytes` (default 8 KiB). It never reads `tools/list` or a result. Sidecar 1.305.0 and later; older builds refuse an `analyzer` block on the lane at `-validate`.
+An `analyzer` block, or an `ai_analysis` rule, classifies each `tools/call`. See [Risk Analysis](/setup/configuration/hoop-sidecar/risk-analysis) for the block. The model reads the tool name and the arguments JSON, cut to `max_input_bytes` (default 8 KiB). It never reads `tools/list`, a `resources/read`, a `prompts/get` or a result. Sidecar 1.305.0 and later; older builds refuse an `analyzer` block on the lane at `-validate`.
 
 ```yaml config.yaml
     analyzer:
@@ -276,7 +336,7 @@ An `analyzer` block, or an `ai_analysis` rule, classifies each `tools/call`. See
 
 One Sidecar session per MCP session. It opens on the first message and closes on the client's `DELETE` or the idle timeout.
 
-The session records `initialize` as an activity (client name, version, protocol version), one statement per `tools/call`, allowed or denied with its rule, and one statement per `tools/list`. A `resources/read` or a `prompts/get` leaves no statement.
+The session records `initialize` as an activity (client name, version, protocol version), one statement per `tools/call`, `resources/read`, `prompts/get` and list request, allowed or denied with its rule, and one statement per `tools/list`.
 
 mcpproxy refusals, such as a budget or a rug pull, reach the session as activities.
 
@@ -290,8 +350,10 @@ Each statement carries this metadata:
 
 | Key | On | Value |
 |---|---|---|
-| `mcp.method` | every statement | `tools/call` or `tools/list` |
+| `mcp.method` | every statement | the JSON-RPC method, such as `tools/call`, `tools/list` or `resources/read` |
 | `mcp.tool` | a call | the real name of the tool called |
+| `mcp.resource` | a `resources/read` | the URI as sent |
+| `mcp.prompt` | a `prompts/get` | the prompt name |
 | `mcp.session` | every statement | the `Mcp-Session-Id` of the MCP session |
 | `mcp.tools_hidden` | a catalog statement | the tools an `mcp_tool` rule left out, comma-separated |
 | `mcp.sql_statements` | a call to a SQL tool | the number of SQL statements in its argument |
@@ -304,9 +366,10 @@ The session also records these activities:
 | Activity | When | Attributes |
 |---|---|---|
 | `mcp_initialize` | the client's `initialize` | `client`, `client_version`, `protocol_version` |
-| `mcp_invalid_params` | a `tools/call` refused as invalid params | `reason` |
+| `mcp_invalid_params` | a `tools/call`, `resources/read` or `prompts/get` refused as invalid params | `reason`, and `method` on a read or a prompt |
 | `mcp_sql_unreadable` | a call to a SQL tool whose argument the lane cannot read | `tool`, `argument`, `reason` |
 | `mcp_catalog_unreadable` | a `tools/list` result the lane cannot read; the session ends | `reason` |
+| `mcp_list_unreadable` | a `resources/list` or `prompts/list` result the lane cannot read; the client gets `-32010` and the session stays open | `method`, `reason` |
 | `rules_reloaded` | a rule reload ends the session | `reason` |
 | `mcp.tool_denied` | mcpproxy refuses a call, such as an unadvertised tool or a budget | `tool`, `rule`, `reason` |
 | `mcp.budget_exceeded` | a budget or a rate limit refuses a call, or a result is cut | `tool`, `rule`, `reason` |
@@ -315,7 +378,7 @@ The session also records these activities:
 | `mcp_session_killed` | the lane ends the session: a rug pull with `on_rug_pull: kill`, a catalog it cannot read, or a catalog a rule or OPA denies | `reason` |
 | `mcp.session_refused` | a request from another caller names the session; it gets a 404 | `caller`, `reason` |
 
-A call a guardrail rule or OPA denies is a statement with its rule, not an activity. A masked result adds a `masked` row; see [Masking](#masking). The analyzer's verdict is on the call's statement; see [AI analyzer](#ai-analyzer).
+A call or request a guardrail rule or OPA denies is a statement with its rule, not an activity. A masked result adds a `masked` row; see [Masking](#masking). The analyzer's verdict is on the call's statement; see [AI analyzer](#ai-analyzer).
 
 ---
 
@@ -460,21 +523,22 @@ Which part of MCP each feature reads. A part marked No passes through unread.
 
 | Feature | Args | Descriptions | Text | Structured | Resources | Prompts |
 |---|---|---|---|---|---|---|
-| Guardrails | Judged | Judged | No | No | No | No |
-| OPA | Judged | Judged | No | No | No | No |
-| Masking | No | No | Masked | Masked | Masked | No |
+| Guardrails | Judged | Judged | No | No | Judged | Judged |
+| OPA | Judged | Judged | No | No | Judged | Judged |
+| Masking | No | No | Masked | Masked | Masked | Masked |
 | SQL rules | Judged | No | No | No | No | No |
 | AI analyzer | Rated | No | No | No | No | No |
 | Approvals | Held | No | No | No | No | No |
-| Audit | Recorded | Recorded | Counted | Counted | Counted | No |
+| Audit | Recorded | Recorded | Counted | Counted | Recorded, counted | Recorded, counted |
 
 </div>
 
 - Args are the arguments of a `tools/call`. SQL rules read the SQL in an [`mcp_gateway.sql`](#sql-tools) argument.
 - Descriptions are the `tools/list` result, after `overrides`. A guardrail hit or an OPA deny there ends the session. `opa: {responses: false}` keeps them from OPA.
 - Text is a result's `content[].text`; Structured is its `structuredContent`.
-- Resources are `resources/read` results: the text is masked, a `blob` is not.
-- Recorded: one statement per call and one per list. Counted: a `masked` row with the count of masked values, never the text. A `resources/read` leaves no statement.
+- Resources are `resources/read` requests, judged by URI, and their results: the text is masked, a `blob` is not.
+- Prompts are `prompts/get` requests, judged by name and arguments, and their messages.
+- Recorded: one statement per request and one per list. Counted: a `masked` row with the count of masked values, never the text.
 
 The tests behind each cell:
 
@@ -482,16 +546,20 @@ The tests behind each cell:
 |---|---|
 | Guardrails, arguments | [`TestMCPLaneRuleTypes`](https://github.com/hoophq/hoop/blob/main/sidecar/daemon/mcpgateway_test.go), [`TestARuleDenialIsAToolError`](https://github.com/hoophq/hoop/blob/main/sidecar/mcpgateway/mcpgateway_test.go), [`TestMCPToolRule`](https://github.com/hoophq/hoop/blob/main/sidecar/policy/mcp_test.go) |
 | Guardrails, descriptions | [`TestMCPLaneRuleTypes`](https://github.com/hoophq/hoop/blob/main/sidecar/daemon/mcpgateway_test.go), [`TestADeniedCatalogEndsTheSession`](https://github.com/hoophq/hoop/blob/main/sidecar/mcpgateway/mcpgateway_test.go), [`TestAHiddenToolIsAbsentFromTheCatalogAndRefused`](https://github.com/hoophq/hoop/blob/main/sidecar/mcpgateway/mcpgateway_test.go) |
+| Guardrails, resources and prompts | [`TestMCPResourceRule`](https://github.com/hoophq/hoop/blob/main/sidecar/policy/mcp_test.go), [`TestMCPPromptRule`](https://github.com/hoophq/hoop/blob/main/sidecar/policy/mcp_test.go), [`TestMCPRuleTypesReadOnlyTheirRequests`](https://github.com/hoophq/hoop/blob/main/sidecar/policy/mcp_test.go), [`TestMCPLaneJudgesResourcesAndPrompts`](https://github.com/hoophq/hoop/blob/main/sidecar/daemon/mcprequests_test.go), [`TestMCPLaneRuleTypesOnRequests`](https://github.com/hoophq/hoop/blob/main/sidecar/daemon/mcprequests_test.go), [`TestMCPLaneHidesResourcesAndPromptsRulesDeny`](https://github.com/hoophq/hoop/blob/main/sidecar/daemon/mcprequests_test.go), [`TestResourcesAndPromptsAreJudged`](https://github.com/hoophq/hoop/blob/main/sidecar/mcpgateway/requests_test.go), [`TestListsHideWhatRulesDeny`](https://github.com/hoophq/hoop/blob/main/sidecar/mcpgateway/requests_test.go), [`TestAnUnreadableListIsWithheld`](https://github.com/hoophq/hoop/blob/main/sidecar/mcpgateway/session_internal_test.go), [`TestUnreadableRequestParamsAreRefused`](https://github.com/hoophq/hoop/blob/main/sidecar/mcpgateway/requests_test.go) |
 | OPA, arguments and descriptions | [`TestMCPLaneConsultsOPA`](https://github.com/hoophq/hoop/blob/main/sidecar/daemon/mcpgateway_test.go), [`TestADeniedCatalogEndsTheSession`](https://github.com/hoophq/hoop/blob/main/sidecar/mcpgateway/mcpgateway_test.go) |
+| OPA, resources and prompts | [`TestMCPLaneConsultsOPAOnRequests`](https://github.com/hoophq/hoop/blob/main/sidecar/daemon/mcprequests_test.go) |
 | Masking, `content[].text` | [`TestAToolResultTextIsMasked`](https://github.com/hoophq/hoop/blob/main/sidecar/mcpgateway/mask_test.go) |
 | Masking, `structuredContent` | [`TestEveryStructuredContentStringIsMasked`](https://github.com/hoophq/hoop/blob/main/sidecar/mcpgateway/mask_test.go) |
 | Masking, resources | [`TestAResourceReadIsMasked`](https://github.com/hoophq/hoop/blob/main/sidecar/mcpgateway/mask_test.go), [`TestANestedResourceTextIsMasked`](https://github.com/hoophq/hoop/blob/main/sidecar/mcpgateway/mask_test.go), [`TestAResourceBlobIsNotMasked`](https://github.com/hoophq/hoop/blob/main/sidecar/mcpgateway/mask_test.go) |
+| Masking, prompts | [`TestAPromptIsMasked`](https://github.com/hoophq/hoop/blob/main/sidecar/mcpgateway/mask_test.go) |
 | SQL rules, arguments | [`TestAnMCPSQLToolCallIsJudgedPerStatement`](https://github.com/hoophq/hoop/blob/main/sidecar/daemon/mcpsql_test.go), [`TestAnMCPSQLArgumentTheLaneCannotReadIsRefused`](https://github.com/hoophq/hoop/blob/main/sidecar/daemon/mcpsql_test.go), [`TestMCPSQLArgumentIsJudged`](https://github.com/hoophq/hoop/blob/main/sidecar/e2e/mcp_test.go) |
 | AI analyzer, arguments | [`TestMCPLaneAnalyzerRefusesOneCall`](https://github.com/hoophq/hoop/blob/main/sidecar/daemon/mcpanalyzer_test.go), [`TestMCPLaneAnalyzerReadsTheCallAndTheSQLOfASQLTool`](https://github.com/hoophq/hoop/blob/main/sidecar/daemon/mcpanalyzer_test.go), [`TestMCPBuilderSendsTheToolNameAndArguments`](https://github.com/hoophq/hoop/blob/main/sidecar/analyzer/mcp_test.go) |
 | Approvals, arguments | [`TestMCPLaneHoldReleasesAnApprovedCall`](https://github.com/hoophq/hoop/blob/main/sidecar/daemon/mcpanalyzer_test.go), [`TestMCPLaneHoldRefusesARejectedCall`](https://github.com/hoophq/hoop/blob/main/sidecar/daemon/mcpanalyzer_test.go), [`TestMCPLaneHoldAnswersAPendingCallWithTheApproval`](https://github.com/hoophq/hoop/blob/main/sidecar/daemon/mcpanalyzer_test.go), [`TestAHeldCallAnswersWithinTheRequestTimeout`](https://github.com/hoophq/hoop/blob/main/sidecar/mcpgateway/mcpgateway_test.go) |
 | Audit, arguments | [`TestMCPLaneSessionRecordsOneStatementPerCall`](https://github.com/hoophq/hoop/blob/main/sidecar/daemon/mcpgateway_test.go) |
 | Audit, descriptions | [`TestMCPLaneRecordsHiddenTools`](https://github.com/hoophq/hoop/blob/main/sidecar/daemon/mcpgateway_test.go) |
-| Audit, results and resources | [`TestAToolResultTextIsMasked`](https://github.com/hoophq/hoop/blob/main/sidecar/mcpgateway/mask_test.go), [`TestEveryStructuredContentStringIsMasked`](https://github.com/hoophq/hoop/blob/main/sidecar/mcpgateway/mask_test.go), [`TestAResourceReadIsMasked`](https://github.com/hoophq/hoop/blob/main/sidecar/mcpgateway/mask_test.go), [`TestMCPLaneSessionMasksAndRecordsTheCount`](https://github.com/hoophq/hoop/blob/main/sidecar/daemon/mcpgateway_test.go) |
+| Audit, resources and prompts | [`TestMCPLaneJudgesResourcesAndPrompts`](https://github.com/hoophq/hoop/blob/main/sidecar/daemon/mcprequests_test.go) |
+| Audit, results and resources | [`TestAToolResultTextIsMasked`](https://github.com/hoophq/hoop/blob/main/sidecar/mcpgateway/mask_test.go), [`TestEveryStructuredContentStringIsMasked`](https://github.com/hoophq/hoop/blob/main/sidecar/mcpgateway/mask_test.go), [`TestAResourceReadIsMasked`](https://github.com/hoophq/hoop/blob/main/sidecar/mcpgateway/mask_test.go), [`TestAPromptIsMasked`](https://github.com/hoophq/hoop/blob/main/sidecar/mcpgateway/mask_test.go), [`TestMCPLaneSessionMasksAndRecordsTheCount`](https://github.com/hoophq/hoop/blob/main/sidecar/daemon/mcpgateway_test.go) |
 
 ---
 
@@ -506,7 +574,8 @@ The tests behind each cell:
 - Sessions live in memory: run one replica, or pin `Mcp-Session-Id` to one.
 - Sessions reach the Control Plane only with the feature flag `experimental.sidecar_session_events` on. The Sidecar's own audit file records them either way.
 - A client that never sends `DELETE` leaves its session open until `idle_timeout_sec`, 30 minutes by default.
-- `resources/read` and `prompts/get` are not judged and leave no statement. See [Feature coverage](#feature-coverage).
+- The AI analyzer and approvals read tool calls only: a `resources/read` or a `prompts/get` is not rated or held. See [Feature coverage](#feature-coverage).
+- `resources/subscribe`, `resources/unsubscribe` and `completion/complete` reach the server with no statement and no OPA call, also when they name a denied resource or prompt. A resource a tool result embeds or links is not judged by `mcp_resource`.
 
 ---
 
