@@ -1,8 +1,12 @@
 ---
 title: "Connecting an MCP Client"
-description: "Point Claude Code, Cursor or any MCP client at an MCP Gateway connection: the endpoint, the token, and both ways to run a stdio server."
+description: "Gateway: Point Claude Code, Cursor or any MCP client at an MCP Gateway connection: the endpoint, the token, and both ways to run a stdio server."
 category: "ai-and-llms"
 ---
+
+import GatewayFallback from '/snippets/GatewayFallback.mdx';
+
+<GatewayFallback />
 
 An MCP Gateway connection is reached over HTTP. Your client needs two things:
 an **endpoint URL** and an **Authorization header**. Where the endpoint lives

@@ -1,9 +1,12 @@
 ---
 title: "Live Data Masking"
-description: "Automatically detect and mask sensitive data in query results without writing rules"
+description: "Gateway: Automatically detect and mask sensitive data in query results without writing rules"
 ---
 
 import { DataMaskingDemo } from '/snippets/annimations/DataMaskingDemo.jsx';
+import GatewayFallback from '/snippets/GatewayFallback.mdx';
+
+<GatewayFallback />
 
 <div style={{height: 400, overflow: 'hidden', borderRadius: 14}}>
   <DataMaskingDemo />
@@ -23,7 +26,7 @@ Live Data Masking automatically detects and redacts sensitive data in your query
 
 ## How It Works
 
-Live Data Masking operates at the protocol layer. When someone queries a resource role that has masking enabled, hoop.dev intercepts the response as it streams back, sends the content to your configured DLP provider for inspection, and redacts any sensitive values before the results reach the user. This happens **in memory and in real time** — the original data is never stored or exposed.
+Live Data Masking operates at the protocol layer. When someone queries a resource role that has masking enabled, the agent intercepts the response as it streams back, inspects it with the configured DLP provider (in process with `alcatraz`, or a call to Presidio or Google Cloud DLP), and redacts any sensitive values before the results reach the user. This happens **in memory and in real time**. The original data is never stored or exposed.
 
 <Steps>
   <Step title="Query Executed">

@@ -133,7 +133,7 @@ Every lane enforces, and a `mask` block carrying rules masks. Neither is a secon
 | `audit` | Where events go and what a failed write means. |
 | `telemetry` | Metrics, traces and audit events over OTLP to a collector. Absent means off. See [OpenTelemetry](/setup/configuration/hoop-sidecar/telemetry). |
 | `pii` | The detector engine. Omit it and every supported entity is enabled. |
-| `guardrails` | Default Hoop rule set for every lane. |
+| `guardrails` | Default Hoop rule set for every lane. `mode` is `enforce` (the default) or `observe`, where every rule is evaluated, no rule denies, and the statement event names the rule that would have denied in `metadata["guardrails.would_deny"]`. |
 | `opa` | Default OPA endpoint for every lane. Omit it and no lane calls OPA. |
 | `mask` | Default response rewriting for every lane. |
 | `analyzer` | The AI risk classifier: the provider, the model, the credential, and the defaults every listener inherits. Each listener carries its own `analyzer` block beside `guardrails`. See [Risk Analysis](/setup/configuration/hoop-sidecar/risk-analysis). |
@@ -158,7 +158,7 @@ Each listener is one Envoy cluster's worth of traffic with its own enforcement s
 | Field | Meaning |
 |---|---|
 | `name` | Identifies the lane in logs, in `/config`, in every audit event and in `input.context.connection`. Required. The physical `upstream` may change under it. |
-| `protocol` | `postgres`, `clickhouse`, `mysql`, `mssql`, `mongodb`, `grpc`, `spanner`, `bigquery`, `http`, `ssh` or `mcp`, or an `x-` name a [`plugins`](#codec-plug-ins) entry declares. Selects the codec; see the [protocol guides](/setup/configuration/hoop-sidecar/protocols/postgres) for what each one decodes. `ssh` and `mcp` are the exceptions: they have no codec, because they **terminate** the protocol instead of relaying it. See [MCP](/setup/configuration/hoop-sidecar/protocols/mcp). |
+| `protocol` | `postgres`, `clickhouse`, `mysql`, `mssql`, `oracle`, `mongodb`, `grpc`, `spanner`, `http`, `ssh`, `mcp` or `ica`, or an `x-` name a [`plugins`](#codec-plug-ins) entry declares. Selects the codec; see the [protocol guides](/setup/configuration/hoop-sidecar/protocols/postgres) for what each one decodes. `ssh`, `mcp` and `ica` are the exceptions: they have no codec, because they **terminate** the protocol instead of relaying it. BigQuery is not a protocol value: its Storage API runs on a `grpc` lane; see [BigQuery](/setup/configuration/hoop-sidecar/protocols/bigquery). See [MCP](/setup/configuration/hoop-sidecar/protocols/mcp). |
 | `listen` | Bind address, or a filesystem path when `network: unix`. An `mcp` lane binds an address other than loopback only with `caller_token`. |
 | `network` | `tcp` (default) or `unix`. See [Transport](#transport). |
 | `upstream` | The real backend, `host:port`; on an `mcp` lane, the MCP endpoint URL with its path. Required on every lane except `ssh`, where it is **refused**: an end-hop spawns a local process and a bastion carries forwards the client chooses. A terminating bastion names its targets in [`ssh.relay.targets`](/setup/configuration/hoop-sidecar/protocols/ssh/bastion-termination) instead. |
@@ -169,8 +169,8 @@ Each listener is one Envoy cluster's worth of traffic with its own enforcement s
 | `google_identity` | Names the caller from the request's Google OAuth2 bearer, verified with Google's tokeninfo endpoint. `{}` uses the default endpoint; `tokeninfo_url` overrides it and must be `https`. Valid on `http` lanes only, and exclusive with `identity_header`. See [Google identity](/setup/configuration/hoop-sidecar/protocols/http#google-identity). |
 | `caller_token` | Admits a caller by a shared token, on an `http` or `mcp` lane with a public URL. Required: `file`, the accepted tokens one per line, and `name`, the principal on every admitted row. `header` defaults to `X-Hoop-Token`. A request without a listed token gets a 403 and reaches no upstream. Valid on `http` and `mcp` lanes only, and exclusive with `identity_header` and `google_identity`. See [Caller token](/setup/configuration/hoop-sidecar/protocols/http#caller-token) and [MCP caller token](/setup/configuration/hoop-sidecar/protocols/mcp#caller-token). |
 | `idle_timeout_sec` | Closes an idle connection. Zero disables it. |
-| `max_conns` | Bounds concurrency. Zero is unlimited. |
-| `guardrails` | Adds to the top-level rule set for this lane. |
+| `max_conns` | The connections the lane holds open at once. Unset or `0` uses 200 per listener. `-1` is unlimited. An `mcp` lane refuses a positive value, and an `ica` lane ignores it. See [Connection limit](#connection-limit). |
+| `guardrails` | Adds to the top-level rule set for this lane. A `mode` set here replaces the top-level `mode`. |
 | `opa` | Replaces the top-level OPA endpoint for this lane. |
 | `mask` | Replaces the top-level mask rules for this lane. |
 | `analyzer` | This lane's AI analyzer: trigger, risk→action map, prompt, and per-lane overrides of the top-level defaults. `approvers.<level>` names who approves a level set to `require_approval`: `groups` is static, `routing` lets an AI agent on the Control Plane select the groups, the users to notify and the channels per approval request. `routing` carries `candidates` (the groups to select from; empty: every group) and `notify.slack` or `notify.teams`, each with `delivery` (`dm`, `channel` or `both`; empty: `dm`) and `channels_candidates` (the channel ids to select from; empty: every channel the integration reaches). `routing: {}` routes over every group with the notifications of today. `groups` and `routing` on one entry are refused. Needs the `analyzer_approval_routing` capability; the Control Plane refuses to serve `routing` to an older Sidecar. See [AI routing of approval requests](/setup/configuration/hoop-sidecar/risk-analysis#ai-routing-of-approval-requests). |
@@ -189,6 +189,55 @@ Each listener is one Envoy cluster's worth of traffic with its own enforcement s
 <Note>
 Leave `idle_timeout_sec` unset for interactive sessions. `psql` idles between keystrokes, and a short value disconnects a developer mid-thought.
 </Note>
+
+### Connection limit
+
+`max_conns` bounds the connections one listener holds open at once. **Unset or `0` uses 200 per listener. `-1` is unlimited.** A positive value is the limit.
+
+```yaml
+listeners:
+  - name: appdb
+    max_conns: 400    # from the sizing table below
+  - name: reports
+    max_conns: -1     # unlimited, on purpose
+```
+
+A connection past the limit:
+
+- On a relay lane (`postgres`, `clickhouse`, `mysql`, `mssql`, `mongodb`, `http` or a plug-in protocol), the Sidecar closes it at accept. The client gets a fast error and can retry. The Sidecar logs `connection refused, at capacity` with the limit (`max_conns`) and the number refused (`refused`): the first refusal at once, then at most one line every 10 seconds per listener, with the count since the last line.
+- On a `grpc`, `spanner` or `ssh` lane, it waits in the kernel's accept queue until a connection closes.
+
+Two lane types do not use `max_conns`:
+
+- An `mcp` lane refuses a positive value.
+- An `ica` lane ignores it. `ica.max_sessions` (default 32) bounds ICA sessions across the whole process.
+
+HTTP/2 streams do not count: the client connection was admitted once.
+
+The limit protects memory. Memory follows open sessions, so without a limit an overloaded Sidecar answers slower, clients open more connections, and memory grows until the OOM kill. The restart drops every session, the clients reconnect at once, and the kill repeats. In a load test on one Sidecar at 500m / 512Mi, 1,200 requests per second with no limit gave 3 OOM kills and 87 requests per second served. `max_conns: 100` per listener served 1,018 per second at 91 MiB and refused about 7%.
+
+#### Sizing
+
+Measured on one Sidecar with three listeners (postgres, mysql, http), small statements and bodies, and a model at about 0.8 s:
+
+- **CPU:** 0.6 mCPU per request per second with the analyzer off; 1.6 mCPU per model call per second with it on. Keep it under 70% of the limit.
+- **Memory:** 20 MiB, plus 0.07 MiB per session that never ran a statement, plus 0.25 MiB per session that did. Keep it under two thirds of the limit: the Go heap grows past its live size between collections.
+- **`max_conns`:** set it on every relay, `grpc`, `spanner` and `ssh` listener, at the sessions the memory limit allows.
+
+| Load per Sidecar (3 listeners) | CPU request / limit | Memory request / limit | `max_conns` per listener |
+|---|---|---|---|
+| Analyzer off, ≤ 250 req/s, ≤ 500 open sessions | 200m / 500m | 128Mi / 256Mi | 200 |
+| Analyzer off, ≤ 500 req/s, ≤ 1,200 open sessions | 350m / 500m | 256Mi / 512Mi | 400 |
+| Analyzer on, ≤ 100 model calls/s, ≤ 500 open sessions | 200m / 500m | 128Mi / 256Mi | 200 |
+| Analyzer on, ≤ 200 model calls/s, ≤ 1,200 open sessions | 350m / 500m | 256Mi / 512Mi | 400 |
+
+Above the last rows, add a replica where the Sidecar is shared, or raise the limits where it runs in the app's pod. Nothing above 500m / 512Mi was measured.
+
+<Warning>
+**Upgrading an older Sidecar.** Older Sidecars read an unset `max_conns`, and `0`, as unlimited. After the upgrade, every relay, `grpc`, `spanner` and `ssh` listener without `max_conns` accepts 200 connections. Before you upgrade, set `max_conns` from the table above on each listener that needs more, or `-1` to keep it unlimited.
+</Warning>
+
+The Control Plane refuses a value below `-1`. A Sidecar that reads one from a stored configuration runs the lane unlimited, as `-1`, and logs a warning.
 
 ### Transport
 
@@ -389,7 +438,7 @@ The AI analyzer used to be spelled as a rule here: `type: ai_analysis` under `gu
 
 ### operation reports the worst effect
 
-`Operation` is the most consequential effect of the statement, not the verb the user typed. `WITH d AS (DELETE FROM customers RETURNING *) SELECT count(*) FROM d` reports `delete`, so a rule naming `delete` catches it. `EXPLAIN ANALYZE DELETE FROM customers` reports `delete` as well, because it runs the statement; plain `EXPLAIN` reports `explain` and reads the table.
+`Operation` is the most consequential effect of the statement, not the verb the user typed. `WITH d AS (DELETE FROM customers RETURNING *) SELECT count(*) FROM d` reports `delete`, so a rule naming `delete` catches it. `EXPLAIN ANALYZE DELETE FROM customers` reports `delete` as well, because it runs the statement; plain `EXPLAIN` reports `select`, because it only plans.
 
 The scanner discards comments and string literals before it classifies, so `SELECT 'DROP TABLE customers'` is a `select`. A word list denies that harmless query.
 
@@ -402,7 +451,7 @@ The scanner discards comments and string literals before it classifies, so `SELE
 
 Add `unknown` to that list on a lane where a statement the scanner could not read must not run. It also refuses client bytes the codec cannot decode; see [Bytes the codec cannot decode](/setup/configuration/hoop-sidecar/policy-rules#bytes-the-codec-cannot-decode). `unknown` matches what the client sends only: a response carries no verb and never matches it. For anything one verb describes too coarsely, `input.effects` and `input.relations` carry the full picture to Rego; see [Guardrail Rules](/setup/configuration/hoop-sidecar/policy-rules).
 
-SQL operations: `select`, `insert`, `update`, `delete`, `merge`, `create`, `drop`, `alter`, `truncate`, `grant`, `revoke`, `call`, `copy`, `explain`, `show`, `set`, `begin`, `commit`, `rollback`. Two more carry a meaning of their own: `other` is a statement that parsed into none of those, and `unknown` is one the scanner could not finish, with the reason in `metadata["sql.incomplete"]`, or client bytes the codec could not decode, with the error in `metadata["parse_error"]`. HTTP verbs are distinct values: `get`, `post`, `put`, `patch`.
+SQL operations: `select`, `insert`, `update`, `delete`, `create`, `drop`, `alter`, `truncate`, `grant`, `revoke`, `call`, `show`, `set`, `begin`, `commit`, `rollback`. `merge`, `copy` and `explain` are not operation values, so a rule naming one matches nothing. A MERGE reports `update`, plus `delete` or `insert` when a branch does that; `COPY … FROM` reports `insert` and `COPY … TO` reports `select`; a plain `EXPLAIN` reports `select`. Two more carry a meaning of their own: `other` is a statement that parsed into none of those, and `unknown` is one the scanner could not finish, with the reason in `metadata["sql.incomplete"]`, or client bytes the codec could not decode, with the error in `metadata["parse_error"]`. HTTP verbs are distinct values: `get`, `post`, `put`, `patch`.
 
 <Warning>
 **Breaking change: `CALL` and `EXECUTE` report `unknown`.** Their bodies live in the catalog, so no parser can say what they touch, and reporting `call` claimed knowledge the Sidecar does not have. A rule written as `operations: [call]` **stops matching them**. Write `operations: [call, unknown]`.
@@ -1367,7 +1416,7 @@ The Sidecar rewrites a file mechanically: `hoop-inspect --migrate --config confi
 |---|---|---|
 | `policy.rules` | `guardrails.rules` | Same rule types, same fields, same first-match-wins. |
 | `policy.opa` | `opa`, top level or per listener | Same fields. It is now a sibling of `guardrails`, not a child. |
-| `policy.enforce` | *(removed)* | Every lane enforces. |
+| `policy.enforce` | `guardrails.mode` | `true` loads as `enforce`, `false` as `observe`. |
 | `mask.enabled` | *(removed)* | A `mask` block with rules masks. |
 | `mask.rules[].entity` | `mask.rules[].entities` | A list, even for one type. `entity: US_SSN` becomes `entities: [US_SSN]`. |
 | `listeners[].connection` | *(removed)* — use `name` | The listener's `name` is the label audit events and `input.context.connection` carry. |
@@ -1377,11 +1426,11 @@ The Sidecar rewrites a file mechanically: `hoop-inspect --migrate --config confi
 
 Three of those changes alter behavior rather than spelling:
 
-- **Enforcement is unconditional.** A lane that used to run with `enforce: false` starts denying the moment the field is dropped. Read `/api/events?kind=violation` on the observe-only deployment first, and move rules you are still evaluating to a staging listener or to `action: defer` behind a policy that allows them.
+- **A config that never set `enforce` starts denying.** `guardrails.mode` defaults to `enforce`. Run `--validate` first and read the resolved rule count per listener. Set `guardrails.mode: observe` to evaluate rules without denying.
 - **A `mask` block is live on sight.** A block left in place with `enabled: false` used to be inert. Delete the rules to keep it off.
 - **PII detection is on by default.** A config that omitted `pii` detected nothing; the same file now enables every supported entity. Detection alone changes no traffic, since masking rewrites only what a `mask` rule names, but `analyzer.send: redacted` now has a detector to work with and `pii` guardrail rules can name any supported type.
 
-`/config` no longer reports an `enforcing` flag per lane, and `--validate` no longer prints `observe-only`.
+`--validate` prints `observing N rule(s), denying none` for a listener in `observe` mode.
 
 ---
 

@@ -1,7 +1,11 @@
 ---
 title: "Bastion SSH"
-description: "Use standard SSH clients to access Hoop resources with certificate-based authentication."
+description: "Gateway: Use standard SSH clients to access Hoop resources with certificate-based authentication."
 ---
+
+import GatewayFallback from '/snippets/GatewayFallback.mdx';
+
+<GatewayFallback />
 
 Hoop exposes an SSH server in the gateway that accepts certificate-based authentication, allowing users to access Hoop resources through the standard SSH protocol — no Hoop CLI required. This is ideal for administrators who want to integrate Hoop's audit, guardrails, and data masking capabilities into existing bastion server workflows, or replace their bastion entirely with Hoop as a jump host.
 

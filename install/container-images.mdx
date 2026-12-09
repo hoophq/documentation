@@ -3,8 +3,9 @@ title: "Container Images"
 description: "The images that run the Sidecar, what each one contains, and when to pick which."
 ---
 
-The Sidecar runs from `hoophq/hoopsidecar`, published in two flavours that
-differ only in the rootfs underneath.
+The Sidecar runs from `hoophq/hoopsidecar`. The two base flavours differ only
+in the rootfs underneath. The `-alcatraz` tags add the NER model for names,
+places and organizations, and the `-ica` tag runs Citrix listeners.
 
 ---
 
@@ -15,8 +16,11 @@ differ only in the rootfs underneath.
 | `hoophq/hoopsidecar:<version>` | The default. Ubuntu base, keeps a shell for debugging |
 | `hoophq/hoopsidecar:latest` | An alias of the unsuffixed tag |
 | `hoophq/hoopsidecar:<version>-distroless` | You want the smallest possible surface and no shell |
+| `hoophq/hoopsidecar:<version>-alcatraz` | A masking rule names `PERSON`, `LOCATION`, `ORGANIZATION` or `NRP`. The default image plus the NER model at `/opt/alcatraz/models` and ONNX Runtime, the `pii.ner` defaults |
+| `hoophq/hoopsidecar:<version>-distroless-alcatraz` | The same model, on the distroless base |
+| `hoophq/hoopsidecar:<version>-ica` | An `ica` (Citrix) listener |
 
-Both are multi-architecture manifests covering `linux/amd64` and `linux/arm64`.
+The default and `-distroless` tags are multi-architecture manifests covering `linux/amd64` and `linux/arm64`.
 Pin an explicit version in production rather than using `latest`.
 
 <Note>
@@ -31,7 +35,7 @@ docker pull hoophq/hoopsidecar:<version>
 
 | | `<version>` (default) | `-distroless` |
 |---|---|---|
-| Base | Ubuntu 24.04 LTS | distroless static |
+| Base | Ubuntu 24.04 LTS | distroless cc (`gcr.io/distroless/cc-debian12`) |
 | Shell | yes | **no** |
 | OS package manager | yes | no |
 | Size | larger | roughly two thirds of the default |
@@ -112,17 +116,20 @@ instance — is an ordinary environment variable you add yourself.
 
 ---
 
-## No model on disk
+## The NER model
 
-Neither flavour carries an ML model, and neither needs one. 51 of the 54 entity
-types are pattern-and-checksum detections that run with no weights and no
-configuration at all: omit the `pii` section entirely and every one of them is
-live — the section **narrows** that set rather than creating it.
+The default and `-distroless` flavours carry no ML model, and most configs need
+none. Every other entity type is a pattern or checksum detection that runs with
+no weights and no configuration: omit the `pii` section and every one of them is
+live. The section **narrows** that set rather than creating it.
 
-The three statistical types (`PERSON`, `LOCATION`, `NRP`) are the exception.
-They are refused by name when a config asks for them, and mounting weights
-changes nothing, because the detector these images build does not include the
-model that reads them.
+The four statistical types (`PERSON`, `LOCATION`, `ORGANIZATION`, `NRP`) are
+the exception. They need the `pii.ner` block, and a config that names one
+without it is refused. The `-alcatraz` tags carry the model and ONNX Runtime at
+the block's default paths; on the other tags, mount the model and set its path
+in `pii.ner`. The Linux build defaults to the ONNX Runtime backend (`ort`), so
+also mount the runtime library and set `pii.ner.ort_library`, or set
+`pii.ner.backend: go`, which needs no library. See [Data Masking](/features/data-masking#detection).
 
 ---
 
@@ -136,8 +143,8 @@ docker build -f Dockerfile.sidecar --target default    -t my-registry/hoopsideca
 docker build -f Dockerfile.sidecar --target distroless -t my-registry/hoopsidecar:dev-distroless .
 ```
 
-A build with no `--target` produces `default`, the same flavour the unsuffixed
-tag and `latest` point at.
+A build with no `--target` produces the last stage, `alcatraz`: the default
+flavour plus the NER model. Pass `--target default` for the unsuffixed tag.
 
 Both stages are a stock rootfs plus the `hoop` binary, and nothing published
 under `hoophq/hoopsidecar` carries a bundled database clients, no third-party tooling.

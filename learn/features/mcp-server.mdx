@@ -1,7 +1,11 @@
 ---
 title: "MCP Server"
-description: "Connect AI agents to Hoop with the built-in Model Context Protocol server — every action stays under the same authorization, masking, guardrails, and review controls as a human session"
+description: "Gateway: Connect AI agents to Hoop with the built-in Model Context Protocol server, every action stays under the same authorization, masking, guardrails, and review controls as a human session"
 ---
+
+import GatewayFallback from '/snippets/GatewayFallback.mdx';
+
+<GatewayFallback />
 
 ## What You'll Accomplish
 
@@ -133,9 +137,9 @@ Each tool is also served under its earlier name: `reviews_list`, `reviews_get`, 
 
 | Tool | Purpose |
 |---|---|
-| `sessions_list` | List sessions with filters (user, connection, date range, approval status). Max 100 per page. |
-| `sessions_get` | Session metadata by ID |
-| `sessions_get_content` | Input script and stdout/stderr output. Owner or admin/auditor only. |
+| `sessions_list` | List sessions with filters: user, connection (exact name), date range, status, approval status, sidecar, listener, and `denied` for sessions where a guardrail blocked a statement. `sidecar` and `listener` need the `experimental.sidecar_session_events` flag, and `listener` also needs `sidecar` or `denied`. A deleted sidecar is found by its id only. Each result shows its origin, and a sidecar session shows its sidecar and listener. Max 100 per page. |
+| `sessions_get` | Session metadata by ID, with the rule name and message of each guardrail denial |
+| `sessions_get_content` | Input script and stdout/stderr output. For a sidecar session, its statements, and its results and denials, one per line. Owner or admin/auditor only. |
 | `sessions_get_analysis` | Hoop's AI analysis: risk level, title, explanation, action |
 | `sessions_wait_analysis` | Long-poll until AI analysis is generated (it runs asynchronously after a session ends) |
 
@@ -144,8 +148,8 @@ Each tool is also served under its earlier name: `reviews_list`, `reviews_get`, 
 | Tool | Purpose |
 |---|---|
 | `connections_create` / `connections_update` / `connections_delete` | Manage connections |
-| `guardrails_*` | Manage guardrail rules |
-| `datamasking_rules_*` | Manage data masking rules |
+| `guardrails_*` | Manage guardrail rules. The list and get tools show the sidecar listeners a rule runs on (`sidecar_spec`, `sidecar_targets`) |
+| `datamasking_rules_*` | Manage data masking rules. The list and get tools show the sidecar listeners a rule runs on |
 | `access_control_set` / `access_control_unset` / `access_control_get` / `access_control_list` | Restrict connections to specific user groups |
 | `access_request_rules_*` | Manage approval workflows for connections |
 | `runbook_rules_*` | Manage allowed runbooks per group/connection |
@@ -154,6 +158,18 @@ Each tool is also served under its earlier name: `reviews_list`, `reviews_get`, 
 
 <Note>
   Some admin tools (data masking, access request rules) are limited to **1 rule** on the OSS license. Upgrade for unlimited rules and additional features.
+</Note>
+
+### Sidecars (admin role required)
+
+| Tool | Purpose |
+|---|---|
+| `sidecars_fleet_status` | Counts for the whole organization: by status, version and config owner, and how many sidecars are stale. Lists the sidecars that match a filter (status, version, stale, name), problems first. |
+| `sidecars_get` | One sidecar by name or ID: status, version, last error, listeners, and the rules bound to each listener. A listener that a configuration edit added and that could not start makes the status `refused`, and the last error names it. For a listener's traffic, use `sessions_list` with `sidecar`, `listener` and `status: open`: an open session is a connection whose end the gateway has not recorded, and `metadata.sidecar.last_event_at` is when the gateway last received its events. A stopped sidecar's sessions stay open for up to 5 minutes, so check that the sidecar is not stale. |
+| `sidecars_effective_config` | The configuration the control plane serves to a sidecar, with its bound rules folded in, and whether the sidecar applied it. Pass `listener` to see one listener. |
+
+<Note>
+  These tools only read. Change sidecars in the web app, the API or the [Terraform provider](https://registry.terraform.io/providers/hoophq/hoop/latest/docs). They do not return the license, OTLP headers or plugin option values.
 </Note>
 
 ---

@@ -1,7 +1,11 @@
 ---
 title: "AWS Connect"
-description: "Database Resource Discovery and Automatic Resource Role Creation."
+description: "Gateway: Database Resource Discovery and Automatic Resource Role Creation."
 ---
+
+import GatewayFallback from '/snippets/GatewayFallback.mdx';
+
+<GatewayFallback />
 
 This feature enables you to discover and provision common database roles to your RDS databases in AWS seamlessly.
 Using either IAM credentials or the instance role of the Hoop Gateway, you can quickly grant database access to users.
@@ -456,5 +460,5 @@ For deployments with resource role provisioning enabled, the integration automat
 
 <Note>
     For this integration to function properly, the agent must be configured with the correct Vault credentials.
-    For detailed configuration instructions, please refer to the [Vault secrets manager documentation](../learn/features/secrets-manager#hashicorp-vault-provider).
+    For detailed configuration instructions, please refer to the [Vault secrets manager documentation](/setup/configuration/secrets-manager-configuration#hashicorp-vault-provider).
 </Note>

@@ -1,9 +1,12 @@
 ---
 title: "Get Started"
-description: "Set up and know better about hoop.dev's Live Data Masking"
+description: "Gateway: Set up and know better about hoop.dev's Live Data Masking"
 ---
 
 import { LiveDataMasking } from '/snippets/annimations/datamaskingscan.jsx';
+import GatewayFallback from '/snippets/GatewayFallback.mdx';
+
+<GatewayFallback />
 
 <div style={{height: 400, overflow: 'hidden', borderRadius: 14}}>
   <LiveDataMasking />
@@ -22,11 +25,17 @@ import { LiveDataMasking } from '/snippets/annimations/datamaskingscan.jsx';
 
 ## Setup
 
-This service supports two providers for data classification and PII detection:
-**Alcatraz**, which runs inside the agent and needs no extra services, and
-**Microsoft Presidio**, which you deploy and point the gateway at.
+`DLP_PROVIDER` picks one of three providers for data classification and PII detection:
 
-Google Cloud Data Loss Prevention (DLP) is still available for existing customers but is deprecated for new installations.
+| `DLP_PROVIDER` | Provider | Extra service |
+|---|---|---|
+| `alcatraz` | Alcatraz, in process on the agent | none |
+| `mspresidio` | Microsoft Presidio | the Analyzer and the Anonymizer, which you deploy |
+| `gcp`, or unset | Google Cloud DLP | a GCP service account |
+
+When `DLP_PROVIDER` is unset, the gateway uses Google Cloud DLP. Google Cloud DLP is still available for existing customers but is deprecated for new installations, so set `DLP_PROVIDER` explicitly.
+
+Presidio is never required. The [Sidecar](/features/data-masking) masks in its own process and uses none of these providers.
 
 <Info>
   You must be on an Enterprise plan to have full access to the Live Data Masking feature.
@@ -235,6 +244,50 @@ If legitimate data is being masked incorrectly:
 1. Check which field type is triggering
 2. Disable that specific field type in configuration
 3. Or use [Guardrails](/learn/features/guardrails) for more precise control
+
+### A SQL IDE fails on a masked date, UUID or number (PostgreSQL)
+
+A masked value is text, such as `######5-22`. An IDE that reads each column by its type (DBeaver, DataGrip and other JDBC clients) cannot read that text in a `date`, `uuid` or number column and shows an error such as `Bad value for type timestamp`. `psql` and the web terminal show the text, so only typed clients fail.
+
+To fix it, send a value of the column type in place of the text:
+
+1. Update the gateway and the agent to version **1.333.0** or later.
+2. Go to **Organization > Settings > Experimental**.
+3. Toggle `experimental.postgres_masked_typed_placeholder` to **On**.
+4. Reconnect the IDE: the agent reads the flag when a connection opens.
+
+<Note>
+  The flag is **off by default** because it also changes what `psql` and the web terminal show in these columns.
+</Note>
+
+<Note>
+  Available from version **1.333.0**. If `experimental.postgres_masked_typed_placeholder` is not listed in **Settings > Experimental**, the gateway is older: update it first. An agent older than 1.333.0 ignores the flag.
+</Note>
+
+<Warning>
+  This flag replaces `experimental.postgres_masked_typed_null`, which is removed in 1.333.0. If you had that flag on, turn on the new one after the update: until then the IDE error comes back.
+</Warning>
+
+#### Values that mean "masked" in a typed PostgreSQL column
+
+With the flag on, a masked cell shows one of these fixed values. When you see one in a column that a masking rule covers, the real value is hidden.
+
+| Column type | Masked cell |
+|-------------|-------------|
+| `date` | `1970-01-01` |
+| `timestamp` | `1970-01-01 00:00:00` |
+| `timestamptz` | `1970-01-01 00:00:00+00`, shown in the time zone of the client |
+| `time`, `timetz` | `00:00:00` |
+| `smallint`, `integer`, `bigint`, `numeric`, `real`, `double precision` | `0` |
+| `uuid` | `00000000-0000-0000-0000-000000000000` |
+| `inet` | `0.0.0.0` |
+| Every other built-in type: `boolean`, `interval`, `bytea`, arrays, ranges | `NULL` |
+| `text`, `varchar`, `char`, `json`, `jsonb`, `xml`, enums | The masked text, as before. `NULL` for `jsonb`, enums and `citext` when the client asks for binary results |
+
+- `boolean` shows `NULL`, because `false` reads as real data.
+- A cell that is not masked keeps its value.
+- When the IDE reads a result in more than one fetch (DBeaver in manual commit mode), the first run of a query can show `NULL` in every masked cell after the first batch, text columns included. Run the query again to see the values above.
+- The values are in ISO format (`1970-01-01`), also when the session uses another `DateStyle`.
 
 ### Performance Impact
 

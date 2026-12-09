@@ -2,18 +2,27 @@
 
 This documentation is built with [Mintlify](https://mintlify.com) and uses [Decap CMS](https://decapcms.org) for content management.
 
+## What it documents
+
+hoop.dev runs as a **Sidecar**: one binary next to each database or API, one config file, with Guardrails, Data Masking, the AI Analyzer and the audit trail in process. It needs no gateway, no agent and no Presidio. An optional **Control Plane** manages a fleet.
+
+The **gateway** (with its agents) is the fallback for what the Sidecar does not cover: human access with per-user identity, session replay, runbooks, RDP, AWS SSM and generic TCP. Its pages sit under the hidden "Hoop Gateway" anchor. [`introduction/sidecar-or-gateway.mdx`](introduction/sidecar-or-gateway.mdx) holds the split.
+
 ## 📁 Project Structure
 
 ```
 documentation/
-├── docs.json              # Mintlify configuration
+├── docs.json              # Mintlify configuration, navigation and redirects
+├── introduction/          # Landing, quickstart, sidecar or gateway, architecture
+├── core-concepts/         # Sidecar and Control Plane
+├── install/               # Sidecar install: CLI, container images, Kubernetes
+├── features/              # Sidecar features: masking, guardrails, access paths
+├── control-plane/         # Control Plane install and setup
+├── setup/configuration/hoop-sidecar/  # Sidecar reference and protocols
+├── integrations/          # Sidecar integrations, plus gateway integrations
+├── gateway/, learn/, clients/, concepts/, quickstart/, setup/  # Gateway (fallback)
 ├── admin/                 # Decap CMS interface
-├── clients/               # Client documentation (CLI, Web App)
-├── concepts/              # Core concepts
-├── integrations/          # Available integrations
-├── quickstart/            # Quick start guides
-├── setup/                 # Configuration and deployment
-├── store/                 # Connection templates and data
+├── store/                 # Gateway connection templates and data
 └── scripts/               # Automation scripts
 ```
 
@@ -97,7 +106,7 @@ The connection quickstarts (like `quickstart/databases/postgres.mdx`) are genera
 
 - **Theme**: Configured in `docs.json`
 - **Navigation**: Structured in `docs.json > navigation`
-- **Redirects**: Configured in `_redirects`
+- **Redirects**: Configured in `docs.json > redirects`. Add one when you delete or move a page
 - **Templates**: Connections in `store/connections/`
 
 ## 📚 Resources

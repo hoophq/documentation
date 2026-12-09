@@ -59,7 +59,7 @@ config OK: 1 listener(s)
 ```
 
 <Warning>
-**A lane always enforces.** There is no observe-only switch, so a rule that reaches a listener denies from the first request. Roll out on a staging lane, watch `/api/events?kind=violation`, and use `action: defer` for anything you are not ready to decide locally — see [Roll out without breaking anything](/features/guardrails#roll-out-without-breaking-anything).
+**A listener enforces by default.** A rule that reaches it denies from the first request unless `guardrails.mode: observe` is set, which evaluates every rule and denies nothing. Use `action: defer` for anything you are not ready to decide locally. See [Roll out without breaking anything](/features/guardrails#roll-out-without-breaking-anything).
 </Warning>
 
 ---

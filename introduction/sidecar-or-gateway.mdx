@@ -1,0 +1,66 @@
+---
+title: "Sidecar or Gateway"
+description: "Run hoop as a Sidecar. Use the gateway only for what the Sidecar does not cover: human access with identity, session replay, RDP, AWS SSM, generic TCP."
+---
+
+**Run hoop as a [Sidecar](/core-concepts/sidecar).** It is one binary next to each database or API, with one config file. Guardrails, Data Masking, the AI Analyzer, Reviews and the audit trail all run inside it.
+
+The Sidecar needs no gateway, no agent and no Presidio. Data Masking detects values in process with the [alcatraz](https://github.com/hoophq/alcatraz) engine. An optional [Control Plane](/core-concepts/control-plane) manages a fleet of Sidecars and carries no user traffic.
+
+The gateway is the fallback. It still ships and is still supported. Use it only for the cases at the end of this page.
+
+---
+
+## Limits of the Sidecar
+
+Read these before you write a policy. They are the limits that change a design.
+
+- **PII detection is pattern-based.** It is neither sound nor complete. Names, places and organizations need the optional NER model (the `pii.ner` block). Masking does not replace withholding access to a table.
+- **Each statement is judged alone.** There is no transaction context and no state across statements.
+- **End-to-end client TLS leaves nothing to inspect.** Terminate TLS on the listener with `downstream_tls` (`postgres`, `clickhouse`, `http`, `grpc`, `spanner` and `mcp`), or in a proxy in front of the Sidecar. The upstream leg can be TLS. See [Listeners](/setup/configuration/hoop-sidecar/config-file#listeners).
+- **An `ssh` listener records no keystrokes or output** for `shell` and `pty` sessions, so there is no replay. See [SSH Known Limitations](/setup/configuration/hoop-sidecar/protocols/ssh/known-limitations).
+- **An `mcp` listener reaches remote MCP servers only.** A stdio server needs a wrapper that serves it over HTTP. See [MCP limits](/setup/configuration/hoop-sidecar/protocols/mcp#limits).
+- **The Sidecar injects no upstream login, password or token.** It forwards the client's own login or `Authorization` header, so the application keeps the key and code that skips the Sidecar still reaches the upstream. Exceptions: the `ssh` relay holds stored keys, and `upstream_tls` can hold an mTLS client certificate. Credential support is coming.
+- **The free tier runs one guardrail rule and one masking rule per process.** A license lifts both caps.
+
+---
+
+## Use the gateway when the Sidecar does not cover it
+
+Use the gateway and its agents, not the Sidecar, when you need:
+
+- **Human access with identity:** per-user RBAC, access requests and IdP login for each connection.
+- **Session recording and replay**, runbooks, or the web terminal.
+- **Resources the Sidecar does not reach:** RDP, AWS SSM, generic TCP, custom command-line connections, or a stdio MCP server.
+- **The upstream credential kept from the application:** the gateway holds it, so the application never has the key. The `client-stdio` MCP transport is the exception: it sends the connection's environment to the client machine.
+- **Interactive SSH with replay**, which the Sidecar `ssh` listener does not record.
+- **PII detection on RDP screens** (feature flags `experimental.rdp_pii_detection` and `experimental.rdp_pii_guard`), which needs Microsoft Presidio and an OCR engine.
+
+Start with the [Gateway Overview](/gateway/overview).
+
+---
+
+## Data Masking on the gateway
+
+On the gateway, masking runs on the agent, not in a Sidecar. `DLP_PROVIDER` picks the engine:
+
+| `DLP_PROVIDER` | Engine | Extra service |
+|---|---|---|
+| `alcatraz` | in process on the agent | none |
+| `mspresidio` | Microsoft Presidio | the Presidio Analyzer and Anonymizer |
+| `gcp`, or unset | Google Cloud DLP | a GCP service account |
+
+Presidio is one gateway option, never a requirement. The Sidecar never uses it. See [Live Data Masking](/setup/configuration/live-data-masking/get-started).
+
+---
+
+## Next
+
+<CardGroup cols={2}>
+  <Card title="Install the Sidecar" icon="terminal" href="/install/cli">
+    One binary, one config file, running next to the resource it protects.
+  </Card>
+  <Card title="Architecture" icon="sitemap" href="/introduction/architecture">
+    Sidecars, the optional Control Plane, and the one connection between them.
+  </Card>
+</CardGroup>

@@ -1,7 +1,11 @@
 ---
 title: "IAM Federation for GCP"
-description: "Mint per-user OAuth tokens for BigQuery and other GCP resources instead of sharing a single service-account key."
+description: "Gateway: Mint per-user OAuth tokens for BigQuery and other GCP resources instead of sharing a single service-account key."
 ---
+
+import GatewayFallback from '/snippets/GatewayFallback.mdx';
+
+<GatewayFallback />
 
 ## What this gives you
 
@@ -412,7 +416,7 @@ protoPayload.authenticationInfo.principalEmail: alice@acme.com
 ---
 
 <Note>
-For `gcp_iam`, the [IAM Federation for GCP configuration guide](/setup/configuration/iam-federation-gcp-configuration) covers the GCP IAM setup (admin service account, Token Creator grants, verification), wiring the policy onto a connection, and enabling the audit logs. For `gcp_oauth`, follow [Configure per-user OAuth](#configure-per-user-oauth-gcp-oauth) above.
+For `gcp_iam`, the [IAM Federation for GCP configuration guide](/setup/configuration/iam-federation-gcp-configuration) covers the GCP IAM setup (admin service account, Token Creator grants, verification), wiring the policy onto a connection, and enabling the audit logs. For `gcp_oauth`, follow [Configure per-user OAuth](#configure-per-user-oauth-gcp_oauth) above.
 </Note>
 
 ## Next Steps

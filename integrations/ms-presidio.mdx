@@ -1,7 +1,13 @@
 ---
 title: "Microsoft Presidio"
-description: "Enable sensitive data detection, masking, and guardrail enforcement using Microsoft Presidio."
+description: "Gateway: Enable sensitive data detection, masking, and guardrail enforcement using Microsoft Presidio."
 ---
+
+import GatewayFallback from '/snippets/GatewayFallback.mdx';
+
+<GatewayFallback />
+
+Presidio is optional. It is one of three masking providers on the gateway agent (`DLP_PROVIDER=mspresidio`), beside `alcatraz` and `gcp`. Gateway guardrails run on a built-in engine without it, and the Sidecar never uses it. RDP screen PII detection needs it, with an OCR engine.
 
 Hoop.dev’s Microsoft Presidio integration provides a powerful framework for detecting, classifying, and masking sensitive data within infrastructure sessions and workflows. It strengthens security and compliance by enforcing guardrails and protecting personally identifiable information (PII) across your organization’s resources.
 

@@ -101,7 +101,7 @@ An SSH statement is text, and what the text *is* depends on the operation — a 
 | `env_set` | the variable **name**, not its value |
 | `sftp_read` `sftp_write` `sftp_remove` `sftp_rename` `sftp_mkdir` `sftp_rmdir` `sftp_list` `sftp_stat` `sftp_setstat` `sftp_symlink` | the path |
 
-Four rule types are **refused at load** on an `ssh` lane, because nothing here produces what they read: `table`, `http_resource`, `http_status` and `grpc_status`. The full vocabulary, with what each operation matches, is in [Guardrail Rules](/setup/configuration/hoop-sidecar/policy-rules#operation-vocabulary).
+Four rule types are **refused at load** on an `ssh` lane, because nothing here produces what they read: `table`, `http_resource`, `http_status` and `grpc_status`. The full vocabulary, with what each operation matches, is in [Guardrail Rules](/setup/configuration/hoop-sidecar/policy-rules#operation).
 
 ---
 
