@@ -6,8 +6,8 @@ description: "Inspect MSSQL and Postgres sessions where the user authenticates w
 import { Diagram } from '/snippets/diagram.jsx';
 
 The Sidecar relays Kerberos-authenticated database sessions and inspects each
-statement inside them. It holds no credential, reads no ticket, and contains no
-Kerberos code.
+statement inside them. On a relayed session it holds no credential, reads no
+ticket, and runs no Kerberos code.
 
 A user runs `kinit`, their OS mints a ticket, and the Sidecar carries it to the
 database untouched. Policy, masking and the audit trail behave as they do
@@ -25,6 +25,11 @@ flowchart LR
 <Note>
 For the commands, start at [Command Line](/install/cli#running-the-sidecar).
 For every config field, see the [Config File reference](/setup/configuration/hoop-sidecar/config-file).
+</Note>
+
+<Note>
+To have the Sidecar log in with a Kerberos principal of its own, so the client
+needs no ticket, see [Credential Injection](/setup/configuration/hoop-sidecar/credential-injection#kerberos).
 </Note>
 
 ---
