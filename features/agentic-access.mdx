@@ -43,7 +43,7 @@ The listener's `analyzer` block maps each risk level the model can report to a t
 |---|---|
 | `allow` | Forward. The verdict is still recorded. |
 | `warn` | Forward and record the risk. Observe-only, one tier at a time. |
-| `block` | Deny, with the model's own title in the protocol's error frame. |
+| `block` | Deny, with the model's own title in the protocol's error frame. A verdict the cache reuses for other text, such as other values, sends `refused by risk analysis` instead. A lane `message` replaces both. |
 | `defer` | Forward, and hand the decision to [OPA](/setup/configuration/hoop-sidecar/policy-rules#deferring-to-opa), which reads the risk level alongside the actor, the hour and the table. |
 | `require_approval` | Hold the statement until it is approved. `approvers.<level>` names who approves: people in some groups (`human`), who have up to 30 minutes while the statement waits on its connection, or the approval agent (`ai_agent`), which decides at once in the Sidecar. An approval runs it; a rejection or a timeout denies, and an identical retry after a person's approval forwards once. |
 | `ai-handoff` | A second model turn, the hand-off agent, selects the action from the level's `allowed_actions` (`allow`, `warn`, `block`, `require_approval`). Any answer that is not one valid tool call applies the most restrictive allowed action. See [Handing off to the AI agent](/setup/configuration/hoop-sidecar/risk-analysis#handing-off-to-the-ai-agent). |

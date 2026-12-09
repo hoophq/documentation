@@ -142,7 +142,7 @@ Trigger on `operations` for anything load-bearing. `tables` comes from a scanner
 |---|---|
 | `allow` | Forward. The verdict is still recorded. |
 | `warn` | Forward and record the risk. Observe-only, one tier at a time. |
-| `block` | Deny, with the model's own title in the protocol's error frame. |
+| `block` | Deny, with the model's own title in the protocol's error frame. A verdict the cache reuses for other text, such as other values, sends `refused by risk analysis` instead. A lane `message` replaces both. |
 | `defer` | Forward, and hand the decision to a decide-phase OPA call that reads the risk level. |
 | `require_approval` | Hold the statement until it is approved. A level a person approves files the statement with the Control Plane, or [the person at the terminal](#approving-in-the-terminal), and waits up to 30 minutes. An approval runs it; a timeout denies, and an identical retry after approval forwards once. With `approval_mode: return` it denies at once instead of waiting. A rule can [limit the time](#time-limits) to decide and to use the approval. A level the [approval agent](#the-approval-agent) decides gets its answer at once, in the Sidecar. See [Holding a statement for a person](#holding-a-statement-for-a-person). |
 | `ai-handoff` | Let the hand-off agent select the action, from the level's allowed actions. See [Handing off to the AI agent](#handing-off-to-the-ai-agent). |
@@ -1492,7 +1492,7 @@ curl -s localhost:19002/api/stats             | python3 -m json.tool
  "risk_level": "medium"}
 ```
 
-Of the classification, only the level is recorded. The model's title and explanation reach the user on a denial, but never the audit record. The reasons of the [approval agent](#the-approval-agent) and the [hand-off agent](#handing-off-to-the-ai-agent) are recorded only after the PII detector redacted them.
+The model's title and explanation reach the user on a denial. The record keeps the level, the model's title (`ai_title`) and explanation (`ai_explanation`), and, with `resource_check: true`, the check the model read (`resource_check`, `resource_check_status`, `resource_check_ms`, `resource_check_reason`). The title and explanation are recorded only for the text the model read, never for a verdict the cache reuses for other values, and only after the PII detector redacted them. A sink with `redact_statements: true` drops both. The reasons of the [approval agent](#the-approval-agent) and the [hand-off agent](#handing-off-to-the-ai-agent) are recorded only after the PII detector redacted them.
 
 <Note>
 One block per lane. A lane wanting several analyzers, say different triggers with different prompts, has no block equivalent yet: it keeps its deprecated `ai_analysis` rules until it can express itself as one block, and `--validate` counts what is left to migrate on each lane. If more than one evaluator classifies the same statement, the record keeps the **highest** risk reported, together with the action mapped to it, rather than whichever evaluator ran last.
@@ -1511,6 +1511,8 @@ A Control Plane that records Sidecar sessions (the organization's `experimental.
 - the rules the AI applied or created, with their reasons, whether a guardrail matched, the rules it created that were invalid and not applied, and why no AI rule applied
 - the approver (**AI agent** or **Human**), its decision, its reason code and its reason
 - a link to the approval request, when one was filed
+
+The React session details (`experimental.sessions_react`) show a shorter card: the risk level, the action, the time, the model's title and explanation, and the resource check or why it did not run. It does not show the hand-off, rule and approver details yet.
 
 The reasons and rules are stored as the Sidecar sent them, after its redaction. A session keeps at most 200 entries and 256 KiB of their text. The panel counts the rest as more decisions that are not shown.
 
