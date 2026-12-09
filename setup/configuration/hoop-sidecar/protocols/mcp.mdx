@@ -60,10 +60,7 @@ The MCP client points at `http://127.0.0.1:18901/mcp`.
 
 ## Tool allow and deny
 
-An `mcp_tool` rule decides which tools a lane offers. It sets one of two lists:
-
-- `tools`: the tools it denies.
-- `allow`: the only tools it lets through.
+An `mcp_tool` rule decides which tools a lane offers. `tools` lists the tools it denies, and `allow` lists the only tools it lets through. A rule sets one of the two.
 
 ```yaml config.yaml
 guardrails:
@@ -72,22 +69,11 @@ guardrails:
     - {name: read-only-tools, type: mcp_tool, allow: ["get_*", "list_*"]}
 ```
 
-**What the agent sees**
+A denied tool is left out of `tools/list`, so the model never sees it. A call to it returns a tool result with `isError: true` and `denied by the hoop sidecar (rule <name>): <message>`, so the model reads why.
 
-- A denied tool is left out of `tools/list`, so the model never sees it.
-- A call to it returns a tool result with `isError: true` and `denied by the hoop sidecar (rule <name>): <message>`. The model reads the message.
+`*` matches any run of characters, including none, and case counts: `*delete*` matches `bulk_delete_rows`, and `get_*` does not match `Get_file`. The rule reads the real tool name, not the name `overrides` gives it. Two `allow` rules let through only the tools both list.
 
-**Matching**
-
-- `*` matches any run of characters, including none. Case counts: `*delete*` matches `bulk_delete_rows`, and `get_*` does not match `Get_file`.
-- The rule reads the real tool name, not the name `overrides` gives it.
-- Two `allow` rules let through only the tools both list.
-
-**Where rules apply**
-
-- A rule in the top-level `guardrails` reaches every mcp lane. A lane's own rules run first. `rules: []` on the lane drops the top-level ones.
-- An edit applies without a restart and ends the open MCP sessions.
-- On a managed sidecar, the Guardrails page offers **MCP tool** on an MCP listener, from version 1.300.0.
+A rule in the top-level `guardrails` reaches every mcp lane. A lane's own rules run first, and `rules: []` on the lane drops the top-level ones. An edit applies without a restart and ends the open MCP sessions. On a managed sidecar, the Guardrails page offers **MCP tool** on an MCP listener, from version 1.300.0.
 
 <Accordion title="Edge cases">
   - With `action: defer`, the rule hides nothing and OPA decides each call. Without OPA, the call is denied.
@@ -102,12 +88,7 @@ guardrails:
 
 ## Resources and prompts
 
-Two rule types work like `mcp_tool`:
-
-- `mcp_resource` judges a `resources/read` by its URI. Its deny list is `resources`.
-- `mcp_prompt` judges a `prompts/get` by the prompt name. Its deny list is `prompts`.
-
-Each rule sets its deny list or `allow`, not both.
+An `mcp_resource` rule judges a `resources/read` by its URI, and an `mcp_prompt` rule judges a `prompts/get` by the prompt name. Each rule sets its deny list (`resources` or `prompts`) or `allow`, not both. Globs, top-level rules and rule edits work as for `mcp_tool`.
 
 ```yaml config.yaml
 guardrails:
@@ -116,14 +97,11 @@ guardrails:
     - {name: reviews-only, type: mcp_prompt, allow: ["review_*"]}
 ```
 
-**What the agent sees**
-
-- A denied entry is left out of `resources/list` and `prompts/list`.
-- A denied request gets JSON-RPC error `-32010` with `denied by the hoop sidecar (rule <name>): <message>`. The server never sees it.
+A denied entry is left out of `resources/list` and `prompts/list`. A denied request gets JSON-RPC error `-32010` with `denied by the hoop sidecar (rule <name>): <message>`, and the server never sees it.
 
 **Use `allow` for URIs.** A server can read one resource under several URIs, so a deny list is best effort. The lane catches the common spellings, but compares the host and the path as sent: `https://EXAMPLE.com/secret/x` and `file:///ETC/passwd` get past a deny on the lowercase form. An `allow` list refuses them.
 
-Top-level rules and rule edits work as for `mcp_tool`. The Guardrails page offers **MCP resource** and **MCP prompt** on an MCP listener.
+The Guardrails page offers **MCP resource** and **MCP prompt** on an MCP listener.
 
 <AccordionGroup>
   <Accordion title="How a URI is matched">
