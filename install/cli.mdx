@@ -373,7 +373,7 @@ pii:
 
 ## Run the whole thing on your laptop
 
-The repository ships a compose stack that runs all of this end to end: Envoy terminating TLS, OPA answering reachability, the Sidecar behind both, a seeded Postgres and an HTTP service behind that. Needs `docker`, `curl`, `openssl`, `python3` and Go 1.26.10 or newer. `run.sh` builds the Sidecar on the host from the private `github.com/hoophq/libhoop` and `libhoop-ica` modules, so your Go needs access to both. Without that access the stack does not build.
+The repository ships a compose stack that runs all of this end to end: Envoy terminating TLS, OPA answering reachability, the Sidecar behind both, a seeded Postgres and an HTTP service behind that. Needs `docker`, `curl`, `openssl`, `python3` and Go 1.26.12 or newer. `run.sh` builds the Sidecar on the host from the private `github.com/hoophq/libhoop` and `libhoop-ica` modules, so your Go needs access to both. Without that access the stack does not build.
 
 ```bash
 git clone https://github.com/hoophq/hoop
