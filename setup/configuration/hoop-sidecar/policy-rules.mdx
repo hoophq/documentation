@@ -186,7 +186,7 @@ The regex and word-list forms keep working beside it. Reach for this one when th
   message: administrative functions are not available here
 ```
 
-A case-insensitive substring search over the raw text. Use it for identifiers the scanner has no concept of, such as a function name. Do not use it for verbs: it denies `SELECT 'DROP TABLE customers'`, and an `operation` rule does not.
+A case-insensitive substring search over the raw text. On an MCP lane it also reads tool arguments with their JSON escapes decoded, as `pattern_match` and `pii` do ([What the rules read](/setup/configuration/hoop-sidecar/protocols/mcp#what-the-rules-read)). Use it for identifiers the scanner has no concept of, such as a function name. Do not use it for verbs: it denies `SELECT 'DROP TABLE customers'`, and an `operation` rule does not.
 
 ### pattern_match
 
