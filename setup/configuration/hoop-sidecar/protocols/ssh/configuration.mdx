@@ -29,8 +29,8 @@ Everything a lane admits, refuses, matches, masks and records is decided here, s
 
 | Looking for | Section |
 |---|---|
-| the full capability surface, and what each one delivers | [capabilities_allowed](#capabilities-allowed) |
-| where a forward may be carried | [destinations_allowed](#destinations-allowed) |
+| the full capability surface, and what each one delivers | [capabilities_allowed](#capabilities_allowed) |
+| where a forward may be carried | [destinations_allowed](#destinations_allowed) |
 | the twelve operations a rule can name | [Operations](#operations) |
 | a model reading the command a pattern cannot see | [Risk analysis](#risk-analysis) |
 | what the trail records, and what it never does | [Audit trail](#audit-trail) |
@@ -145,7 +145,7 @@ Every capability the design names, and what each one can carry:
 | `sftp` | **full** — guardrails on the path, analyzer, download masking, per-operation audit. File bytes are not recorded |
 | `env` | **full** — guardrails on the name, audit |
 | `shell`, `pty` | **admitted**, output masked, recorded as events. **No guardrails and no content trail** |
-| `local_forward` | **full** — admitted when the certificate permits forwarding **and** the destination matches `destinations_allowed`, then relayed blind. Governed by [`destinations_allowed`](/setup/configuration/hoop-sidecar/protocols/ssh/configuration#destinations-allowed), not by this list |
+| `local_forward` | **full** — admitted when the certificate permits forwarding **and** the destination matches `destinations_allowed`, then relayed blind. Governed by [`destinations_allowed`](/setup/configuration/hoop-sidecar/protocols/ssh/configuration#destinations_allowed), not by this list |
 | `remote_forward` | **not delivered.** The refusal works; the return path that would make it function was never built |
 | `agent_forward` | **not delivered.** No handler exists |
 | `x11` | **not delivered.** No handler exists |
@@ -467,7 +467,7 @@ Four decisions are embedded in that list:
 
 ### What has no operation
 
-- **A shell has none.** Framing keystrokes into statements would need reconstruction that is [unsound](#no-guardrails-on-an-interactive-shell), so a shell's content is not cut into statements nothing evaluates. Writing a rule for one fails at load as an unknown operation.
+- **A shell has none.** Framing keystrokes into statements would need reconstruction that is [unsound](#interactive-shells), so a shell's content is not cut into statements nothing evaluates. Writing a rule for one fails at load as an unknown operation.
 - **A forward has none.** A forward carries a destination, not content, and the statement vocabulary is for text a rule matches against. Refusing a destination is `destinations_allowed`'s job.
 
 Admitting or refusing a **capability** is also a separate kind of audit record with no operation on it — `capability agent_forward block` sits beside `statement exec_line block`, and a rule cannot scope itself to the former.

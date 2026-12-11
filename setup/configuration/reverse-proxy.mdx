@@ -147,7 +147,7 @@ This configuration performs TLS termination at the proxy level.
             secretName: hoopdev-tls
         ```
         <Info>
-            The gRPC ingress configuration has two importante directives to proxy the connections:
+            The gRPC ingress configuration has two important directives to proxy the connections:
             - `nginx.ingress.kubernetes.io/backend-protocol: GRPC` - indicates the underline backend protocol
             - `nginx.ingress.kubernetes.io/proxy-body-size: '0'` - use unlimited body size to avoid issues when proxying bi-directional connections
         </Info>
