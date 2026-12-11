@@ -182,6 +182,7 @@
                 "pages": [
                   "control-plane/deployment/docker-compose",
                   "control-plane/deployment/kubernetes",
+                  "control-plane/sizing",
                   "control-plane/container-images",
                   "control-plane/environment-variables"
                 ]
