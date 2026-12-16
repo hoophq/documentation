@@ -218,7 +218,7 @@ The limit protects memory. Memory follows open sessions, so without a limit an o
 
 #### Sizing
 
-Measured on one Sidecar with three listeners (postgres, mysql, http), small statements and bodies, and a model at about 0.8 s:
+Measured on one Sidecar (release 1.311.2) with three listeners (postgres, mysql, http), small statements and bodies, and a model at about 0.8 s:
 
 - **CPU:** 0.6 mCPU per request per second with the analyzer off; 1.6 mCPU per model call per second with it on. Keep it under 70% of the limit.
 - **Memory:** 20 MiB, plus 0.07 MiB per session that never ran a statement, plus 0.25 MiB per session that did. Keep it under two thirds of the limit: the Go heap grows past its live size between collections.
@@ -231,7 +231,23 @@ Measured on one Sidecar with three listeners (postgres, mysql, http), small stat
 | Analyzer on, ≤ 100 model calls/s, ≤ 500 open sessions | 200m / 500m | 128Mi / 256Mi | 200 |
 | Analyzer on, ≤ 200 model calls/s, ≤ 1,200 open sessions | 350m / 500m | 256Mi / 512Mi | 400 |
 
-Above the last rows, add a replica where the Sidecar is shared, or raise the limits where it runs in the app's pod. Nothing above 500m / 512Mi was measured.
+Above the last rows, add a replica where the Sidecar is shared, or raise the limits where it runs in the app's pod. Nothing above 500m / 512Mi was measured. To size the Control Plane for a fleet, see [Control Plane sizing](/control-plane/sizing).
+
+**gRPC streams.** Measured on release 1.341.1 at 1 CPU / 1 GiB, on arm64. The lane captured and judged every message (`capture_payload: true`, one rule). Each stream carried 250 MB per direction. Memory follows the message size times the open streams, not the stream length:
+
+| Message size | Peak memory, one stream | Concurrent streams that held at 1 GiB | First OOM kill |
+|---|---|---|---|
+| 64 KiB | 35–59 MiB | 50, at 585 MiB or less | Not reached at 50 |
+| 1 MiB | 55–110 MiB | 50, at 970 MiB or less | Not reached at 50 |
+| 4 MiB | 80–272 MiB | 10 to 50, by direction and content | 20 streams of string rows |
+| 16 MiB | 242–785 MiB | 1 to 10, by direction and content | 10 streams; 20 for uploads of one binary field |
+| Over 16 MiB | | | None: the Sidecar refuses the message with `INTERNAL` |
+
+Messages of many short strings cost more than one binary field of the same size. Each stream holds several copies of its current message, and nothing caps the sum over streams. **An OOM kill ends every stream on the Sidecar.** Size the memory limit from this table, for your largest message and the streams you expect at once.
+
+Throughput is bound by the CPU. On one CPU, download or upload: 125–160 MB/s with 64 KiB messages, 330–430 MB/s with 1 MiB, 440–540 MB/s with 4–16 MiB, and 55–90 MB/s for messages of short strings.
+
+With session events on, a gRPC call stores one event per message plus about 5, each about 11.5 KB in the database. A 250 MB stream in 64 KiB messages made 3,820 events and 44 MB of database growth. In 1 MiB messages it made 243 events and 2.7 MB. The Sidecar's event queue holds 20,000 events or 16 MiB and drops the oldest when full: one bidirectional stream of 64 KiB messages lost 20% of its events.
 
 <Warning>
 **Upgrading an older Sidecar.** Older Sidecars read an unset `max_conns`, and `0`, as unlimited. After the upgrade, every relay, `grpc`, `spanner` and `ssh` listener without `max_conns` accepts 200 connections. Before you upgrade, set `max_conns` from the table above on each listener that needs more, or `-1` to keep it unlimited.
