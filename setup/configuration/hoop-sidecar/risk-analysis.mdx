@@ -201,7 +201,7 @@ blocked if {
 }
 ```
 
-Guard on `status` before reading `values`. An absent `risk_level` means "found nothing", "never ran", "budget spent" and "provider down" all at once, and only the status tells them apart. [Guardrail Rules](/setup/configuration/hoop-sidecar/policy-rules) has the full status vocabulary.
+Guard on `status` before reading `values`. An absent `risk_level` means "found nothing", "never ran", "budget spent" and "provider down" all at once, and only the status tells them apart. A model refusal arrives as `ok` at `high`, with `reason: model_refused` and `values.refusal_category`, so the policy above treats it as any high verdict. [Guardrail Rules](/setup/configuration/hoop-sidecar/policy-rules) has the full status vocabulary.
 
 `defer` on a lane with no `opa.url` **loads, and denies on a match**. Deferring to a decision that does not exist has to fail closed somewhere; `--validate` prints a note about it, and moving that failure from startup to runtime lets one file serve a deployment with OPA and a deployment without one.
 
@@ -1478,7 +1478,7 @@ Every classified statement carries its risk into the audit trail, on allowed sta
               "ai_status": "ok", "ai_rule": "appdb"}}
 ```
 
-`ai_status` is the analyzer's own vocabulary and keeps the specific word: `ok`, `cached`, `skipped`, `error`, `budget_exhausted`, `rate_limited`, `refused`. A Rego policy sees a generic status instead, because a policy should not have to learn this package's reasons: `budget_exhausted`, `rate_limited` and `refused` all arrive as `unavailable`, with the specific word in the finding's `reason`. Where several analyzers see one statement, `ai_status` keeps the most degraded word, as the finding does, so a second analyzer that answered cannot hide a first one's outage or throttling. `ai_rule` names what produced the level: the listener name for an analyzer block, the rule name for a deprecated `ai_analysis` rule.
+`ai_status` is the analyzer's own vocabulary and keeps the specific word: `ok`, `cached`, `skipped`, `error`, `budget_exhausted`, `rate_limited`, `refused`, `model_refused`. A Rego policy sees a generic status instead, because a policy should not have to learn this package's reasons: `budget_exhausted`, `rate_limited` and `refused` all arrive as `unavailable`, with the specific word in the finding's `reason`. `model_refused` arrives as `ok` at high risk, with `model_refused` in `reason`. Where several analyzers see one statement, `ai_status` keeps the most degraded word, as the finding does, so a second analyzer that answered cannot hide a first one's outage or throttling. `ai_rule` names what produced the level: the listener name for an analyzer block, the rule name for a deprecated `ai_analysis` rule.
 
 That feeds a per-session rollup that keeps the **highest** risk the session reached:
 
@@ -1556,8 +1556,8 @@ hoop_inspect_analyzer_statements_total{analyzer="k8sapi",status="skipped",risk_l
 |---|---|
 | `analyzer` | The listener name for an analyzer block; the rule name for a deprecated `ai_analysis` rule. The same value as `ai_rule` in the audit trail |
 | `kind` | `classify`: a risk classification. `decide`: the [approval agent](#the-approval-agent) or the [hand-off agent](#handing-off-to-the-ai-agent) |
-| `outcome` | `ok`: a usable verdict. `error`: the provider answered with an error, or with no risk tool. `timeout`: `timeout_sec` ran out |
-| `status` | The `ai_status` values: `ok`, `cached`, `skipped`, `error`, `budget_exhausted`, `rate_limited`, `refused` |
+| `outcome` | `ok`: a usable verdict. `error`: the provider answered with an error, a refusal or no risk tool. `timeout`: `timeout_sec` ran out |
+| `status` | The `ai_status` values: `ok`, `cached`, `skipped`, `error`, `budget_exhausted`, `rate_limited`, `refused`, `model_refused` |
 | `risk_level`, `action` | Set when the statement was classified (`ok`, `cached`), empty otherwise. A `refused` statement carries `action="block"`. On an `ai-handoff` level, `action` is the action the hand-off resolved to: the agent's decision or the fail-safe, never `ai-handoff`. A resend that claimed a pin reports `require_review` |
 
 Histogram buckets are 0.25, 0.5, 1, 2, 3, 5, 7.5, 10, 15, 20, 30, 45 and 60 seconds. A timeout lands at about `timeout_sec`, because the duration covers the whole provider call. The counters live for the life of the process and survive a hot reload.
@@ -1765,7 +1765,7 @@ Three things change with the move, all visible rather than behavioral traps:
 - **A verdict is a model's opinion, sampled once.** The same statement can classify differently on two runs, and the cache freezes whichever answer came first for its TTL. `temperature: 0` and a `seed` narrow the spread on models that honor them; Gemini 3 and later ignore `temperature`. Keep the risks you *can* describe in an `operation` or `table` rule, which costs nothing and survives a vendor outage.
 - **Requests only.** A response verdict cannot prevent a write that already ran.
 - **A slow classification can outlive the upstream's keep-alive.** The Sidecar holds a request while it classifies. On an `http` lane, an upstream that closes before either side sent a byte is dialed again, once. A later request on a kept-alive connection is not: an upstream with a short keep-alive (gunicorn defaults to 2s) hangs up before a 3s model call returns, and the client reads an empty reply. Raise the upstream's idle timeout above your analyzer's p99.
-- **A model can refuse to classify.** The reply carries `stop_reason: refusal` and no verdict, and under `fail_open: true` the statement is allowed. A listener that holds statements for approval denies it instead. The Sidecar records `model refused to classify this statement`. Watch for these in the audit trail while the listener is still on staging: a model that refuses is the wrong model for this job.
+- **A model refusal counts as high risk.** When the model declines to classify (Anthropic `stop_reason: refusal`, a Gemini block reason or safety stop, an OpenAI refusal or `content_filter`), the statement takes the listener's `high` action, whatever `fail_open` says. On a listener that fails closed, an `allow` or `warn` high level blocks it. A `high: defer` listener hands it to OPA as `status: ok`, `reason: model_refused`, with `values.risk_level: high` and `values.refusal_category` (Anthropic's category, else `null`). The audit trail records `ai_status: model_refused`. A refusal is never cached, so the next statement asks the model again. A model that declines in prose is not detected: it stays an `error`.
 
 ---
 
