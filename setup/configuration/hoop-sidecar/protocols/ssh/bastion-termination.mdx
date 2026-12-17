@@ -51,7 +51,7 @@ Use a different mode when:
 | **You can install on the target** | [Mode 1, 2 or 3](/setup/configuration/hoop-sidecar/protocols/ssh/topologies). The endpoint belongs on the host |
 | **The bastion would be a shared blast radius you can't accept** | an end-hop per host, so a compromise degrades one host rather than the fleet |
 | **Per-target guardrails or masking** | not available here. Rules apply to every target on the lane |
-| **The target needs the user's real identity in its own logs** | still this mode, but only with [`agent_identity`](#agent-identity), which needs every client to forward an agent |
+| **The target needs the user's real identity in its own logs** | still this mode, but only with [`agent_identity`](#agent_identity), which needs every client to forward an agent |
 
 Both can be true at once. A single listener terminates the destinations in `relay.targets` and carries everything else blind, so you can inspect the hosts that matter and leave the rest alone — on one bastion, with one client config.
 
@@ -99,7 +99,7 @@ sequenceDiagram
 **Reachability is checked before termination.** `destinations_allowed` runs first, against the resolved address. A host in `relay.targets` that `destinations_allowed` doesn't cover is unreachable — so the target map can't become a second, quieter way to widen access. Write the host in both places.
 
 <Note>
-The upstream is the bastion's **own** connection, not a hop the client makes. That's why the target's `sshd` authenticates the **bastion's** credential — unless the target sets [`agent_identity`](#agent-identity).
+The upstream is the bastion's **own** connection, not a hop the client makes. That's why the target's `sshd` authenticates the **bastion's** credential — unless the target sets [`agent_identity`](#agent_identity).
 </Note>
 
 ---
@@ -298,7 +298,7 @@ The shared key — the floor every target has. It is read and checked **at load*
 <Note>
 Add `from="<bastion addresses>"` to the target's `authorized_keys` entry for every key you install this way. It turns a leaked key from "fleet access from anywhere" into "fleet access, but only from the bastion". hoop can't enforce this — it lives on the target.
 
-If you want [`local_forward`](#local-forward), the same entry must not carry `restrict` or `no-port-forwarding`.
+If you want [`local_forward`](#local_forward), the same entry must not carry `restrict` or `no-port-forwarding`.
 </Note>
 
 ### `identities`

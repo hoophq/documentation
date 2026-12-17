@@ -620,7 +620,7 @@ Text an approver cannot see, such as a zero-width space or a bidi control, takes
 
 **mcp** files the tool name, a newline, then the call's arguments as the client sent them. The same tool with the same arguments, byte for byte, matches the approval.
 
-**ssh** holds `exec` only, because the analyzer classifies `exec_line` alone. A shell sends no statements, so a user could type in a shell what `exec` would hold. A holding ssh listener must therefore drop `shell` from [`capabilities_allowed`](/setup/configuration/hoop-sidecar/protocols/ssh/configuration#capabilities-allowed). An absent key admits `shell`, so write the list out:
+**ssh** holds `exec` only, because the analyzer classifies `exec_line` alone. A shell sends no statements, so a user could type in a shell what `exec` would hold. A holding ssh listener must therefore drop `shell` from [`capabilities_allowed`](/setup/configuration/hoop-sidecar/protocols/ssh/configuration#capabilities_allowed). An absent key admits `shell`, so write the list out:
 
 ```yaml
 listeners:
