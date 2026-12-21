@@ -227,7 +227,7 @@ inspection_budget_bytes: 268435456   # 256 MiB
 - A message that does not fit waits for space, up to 30 seconds. Then the client gets `RESOURCE_EXHAUSTED` with `x-hoop-denied: limit`, and the audit trail records a violation under the rule `inspection-limit`. A message bigger than the whole budget is refused at once.
 - A message over 16 MiB is refused the same way, with or without a budget. No setting changes the 16 MiB limit.
 - After its header, the rest of a message must keep coming. A message that stalls for 30 seconds, or does not arrive within 30 seconds plus its size at 64 KiB a second, ends the call.
-- With a budget, each call gets a 64 KiB receive window. One call then moves at most about 64 KiB per round trip: about 6.4 MB/s at 10 ms.
+- With a budget, each call gets a 64 KiB receive window. One call then moves at most about 64 KiB per round trip, where the Sidecar receives across a slow hop: measured 17.3 MB/s at a 3.5 ms round trip and 4.7 MB/s at 14 ms. The cap is per call. A container memory limit always gives a budget, and the window has no setting.
 - At start, the Sidecar logs `grpc inspection budget` with its `source` (`config`, `cgroup` or `none`) and its `bytes`.
 - A Control Plane serves the key only to a Sidecar that reports `inspection_budget_bytes`.
 
