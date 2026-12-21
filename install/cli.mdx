@@ -266,7 +266,7 @@ level=INFO msg="config edit page listening" listen=127.0.0.1:9094 url="http://12
 - **A file it cannot write is not changed.** For a read-only mount or a ConfigMap, the page shows the diff and offers the new file as a download, to apply where the file comes from.
 
 <Warning>
-The page speaks plain HTTP. Keep it on loopback and reach it through `kubectl port-forward` or an SSH tunnel. Any other address logs a warning.
+The page speaks plain HTTP. Keep it on loopback and reach it through `kubectl port-forward` or an SSH tunnel. Any other address logs a warning. The session cookie is sent to every HTTP service on that host while the process runs, because a browser keys cookies by host and not by port. Run with `--edit` only while you edit.
 </Warning>
 
 `--edit` needs a Sidecar that runs its file on its own. A run that connects to a Control Plane (logged in, or by a token) refuses it before it logs in: edit that configuration in the web app. `--validate`, `--migrate` and `--codec-test` refuse it too, because they exit before the page starts.
