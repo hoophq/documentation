@@ -213,6 +213,25 @@ The listener form turns `raw` on; `string_fields` is set in the config file. Whe
 
 Startup refuses `refuse_over_limit` without `capture_payload`: without a rendering, no message is measured.
 
+### The inspection budget
+
+From release 1.361.0, all `grpc` and `spanner` listeners of one Sidecar share one inspection budget: the bytes of the messages they hold at one time. Set it at the top level of the config file, not per listener:
+
+```yaml
+inspection_budget_bytes: 268435456   # 256 MiB
+```
+
+- Without the key, or with `0`, the budget is 50% of the container memory limit. With no container limit, there is no budget. A negative value is refused. A change needs a restart.
+- The budget counts the bytes of each message. To capture or mask a message, the lane also decodes it, and a message of many small fields can decode to 10 or more times its size. That memory is not in the budget: size the container for it.
+- A message that does not fit waits for space, up to 30 seconds. Then the client gets `RESOURCE_EXHAUSTED` with `x-hoop-denied: limit`, and the audit trail records a violation under the rule `inspection-limit`. A message bigger than the whole budget is refused at once.
+- A message over 16 MiB is refused the same way, with or without a budget. No setting changes the 16 MiB limit.
+- After its header, the rest of a message must keep coming. A message that stalls for 30 seconds, or does not arrive within 30 seconds plus its size at 64 KiB a second, ends the call.
+- With a budget, each call gets a 64 KiB receive window. One call then moves at most about 64 KiB per round trip: about 6.4 MB/s at 10 ms.
+- At start, the Sidecar logs `grpc inspection budget` with its `source` (`config`, `cgroup` or `none`) and its `bytes`.
+- A Control Plane serves the key only to a Sidecar that reports `inspection_budget_bytes`.
+
+For measured memory per stream, with and without the key, see [Sizing](/setup/configuration/hoop-sidecar/config-file#sizing).
+
 ---
 
 ## Rules on a gRPC lane

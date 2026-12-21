@@ -3,7 +3,7 @@ title: "Sizing"
 description: "Estimates from a load test: Control Plane replicas, CPU, memory and database as a Sidecar fleet grows, plus session events, telemetry, fleet changes and start-up."
 ---
 
-These numbers are estimates from one load test, not limits. Use them to pick a first size, then watch your own [telemetry](/control-plane/telemetry). The conditions are in [Test setup](#test-setup). Every number is from release 1.341.1, unless the row names another release.
+These numbers are estimates from one load test, not limits. Use them to pick a first size, then watch your own [telemetry](/control-plane/telemetry). The conditions are in [Test setup](#test-setup). Every number is from release 1.341.1, unless the row or sentence names another release.
 
 ## Control Plane by fleet size
 
@@ -16,6 +16,8 @@ These numbers are estimates from one load test, not limits. Use them to pick a f
 | 5,000 | 8,000 | 162–235m (308m) | 244–290 MiB (454 MiB) | 7.7% | 26 | 83.4 |
 
 Each live Sidecar sends about one handshake per minute. A handshake took 14 ms at p50 and 24 ms at p95 on the Control Plane, and about 0.13 ms of database time.
+
+On release 1.361.0, 2,600 live Sidecars used about the same: 121–160m CPU (268m max) and 230–302 MiB (408 MiB max) per replica, 43.6 handshakes/s, and a `GET /api/sidecars` p95 of 3.2 s. Only the database connections changed: see [Database connections](#database-connections).
 
 ### Spread over replicas
 
@@ -36,7 +38,14 @@ The list reads every stored Sidecar with its configuration: 0.7–1.0 s of datab
 
 Each replica opens at most `POSTGRES_MAX_OPEN_CONNS` connections, 50 by default. Keep replicas × the cap below `max_connections` minus the reserved slots. The chart can compute the cap for you: see [Database Connections](/control-plane/deployment/kubernetes#database-connections).
 
-In this test, 3 × 50 = 150 against 497 free slots. The most the Control Plane used was 123, during 1,000 Sidecar creations on release 1.353.0. On an earlier release, with 5 replicas and no cap, 3,000 Sidecar updates at concurrency 100 reached all 500 connections: 17 updates failed, and 2 Sidecar handshakes failed to authenticate.
+In this test, 3 × 50 = 150 against 497 free slots.
+
+| Release | At rest, 2,600 live Sidecars, mean | Most during a fleet change |
+|---|---|---|
+| 1.341.1 | 19 | 116, during 1,000 Sidecar creations |
+| 1.361.0 | 44 | 143, during 1,000 Sidecar creations |
+
+On release 1.361.0 the peak came close to the cap of 150. On an earlier release, with 5 replicas and no cap, 3,000 Sidecar updates at concurrency 100 reached all 500 connections: 17 updates failed, and 2 Sidecar handshakes failed to authenticate.
 
 ## Session events
 
@@ -51,7 +60,7 @@ In this test, 3 × 50 = 150 against 497 free slots. The most the Control Plane u
 | 2,880 | 2,306 | 299 | 2.99 | 92% | 107 | 208 ms |
 | 5,760 | 4,590 | 274 | 2.95 | 91% | 104 | 225 ms |
 
-- **The limit at this size is about 250–300 stored sessions per second.** From 720 requests/s, the replicas ran at their CPU limit and the database at 86–92% CPU. More traffic did not store more sessions. Sessions/s is counted in the database, to about 10%.
+- **The limit at this size is about 250–300 stored sessions per second**, or about 83–100 per replica. From 720 requests/s, the replicas ran at their CPU limit and the database at 86–92% CPU at the same time. More traffic did not store more sessions. Both were near their limits, so the figure per replica is an upper estimate for a 4-vCPU database. Sessions/s is counted in the database, to about 10%.
 - **Nothing failed.** No restart, no request error, no failed handshake, and no dropped event in 25 sampled Sidecars per step. Memory stayed at 146 MiB or less per replica.
 - **Recovery.** After the load stopped, the Control Plane and the database went back to rest within about 10 minutes, with no restart.
 - **One-hour soak.** At 62 sessions/s, the 3 replicas used 1.2–1.4 CPU in total and the database 21–25% CPU. The database grew from 6,138 to 6,730 MB in 54 minutes: about 650 MB per hour, or about 3 KB per session.
@@ -73,18 +82,21 @@ Each Sidecar had 3 listeners and exported every 60 seconds.
 
 ## Fleet changes with Terraform
 
-Terraform 1.17.2 with the `hoophq/hoop` provider 0.0.22, parallelism 100, local state. The Terraform pod had a limit of 4 CPU.
+Terraform 1.17.2 with the `hoophq/hoop` provider 0.0.22, parallelism 100, local state. The Terraform pod had a limit of 4 CPU. Sidecars on release 1.341.1; the release column is the Control Plane's.
 
 | Change | Release | Time | Server p50 / p95 | Terraform p50 / p95 per operation |
 |---|---|---|---|---|
 | One new listener on 2,600 Sidecars, until every Sidecar runs it | 1.341.1 | 752 s | not measured | 11 / 18 s |
 | One new listener on 2,600 Sidecars, until every Sidecar runs it | 1.353.0 | 1,342 s | 0.09 / 0.24 s | 21 / 33 s |
+| One new listener on 2,600 Sidecars, until every Sidecar runs it | 1.361.0 | 728 s | 0.06 / 0.09 s | 11 / 15 s |
 | 1,000 new Sidecars with 48 listeners each, Terraform apply | 1.341.1 | 1,042 s | 0.19 / 13.7 s | 52 / 87 s |
 | 1,000 new Sidecars with 48 listeners each, Terraform apply | 1.353.0 | 1,180 s | 0.68 s / over 30 s | 60 / 100 s |
+| 1,000 new Sidecars with 48 listeners each, Terraform apply | 1.361.0 | 1,232 s | 0.89 / 6.7 s | 62 / 91 s |
 
-- **The Terraform client sets the pace.** At parallelism 100, the Terraform pod used 1.4–2.1 CPU on average and reached its 4-CPU limit. Give it at least 4 CPU. Its time also grows with the listeners in its state: 2,000 new Sidecars with 3 listeners each went at 3.5 per second, against 0.96 per second with 48.
+- **From release 1.360.1, Sidecar creations do not wait on the organization lock, and updates rarely wait on a lock.** On 1.361.0, 1,000 creations took no exclusive lock: total lock wait was 0 s, against 1,387 s on 1.341.1 and 6,959 s on 1.353.0. 2,600 listener updates took the exclusive default-guardrail lock 47 times, 64 s in total, against 15,600 times and 510 s on 1.353.0. Every new listener still got the default guardrail.
+- **The Terraform client sets the pace.** At parallelism 100, the Terraform pod used 1.3–2.1 CPU on average, and reached its 4-CPU limit during creations on every release. Give it at least 4 CPU. Its time also grows with the listeners in its state: 2,000 new Sidecars with 3 listeners each went at 3.5 per second, against 0.96 per second with 48 (release 1.341.1).
 - **More parallelism stops helping.** With local state, Terraform writes its state file after each resource. 3,000 Sidecar updates with 45–46 listeners each ran at 1.04 per second at parallelism 10, and 1.11 per second at 100 (release 1.309.5). At 100, each operation waited 45 s at p50 instead of 4 s.
-- **A load balancer timeout depends on the server time.** The Terraform time includes the wait inside the client. The load balancer sees only the request. On 1.341.1, 840 of 1,000 creations took more than 30 s in Terraform, but the server answered in 0.19 s at p50. On 1.353.0, 119 of 1,000 creations took more than 30 s on the server. Behind a 30 s load balancer timeout, each of those is a 504 for a Sidecar that was created, and a retry can get a 409.
+- **A load balancer timeout depends on the server time.** The Terraform time includes the wait inside the client. The load balancer sees only the request. On 1.361.0, 860 of 1,000 creations took more than 30 s in Terraform, but none took more than 10 s on the server. On 1.353.0, 119 of 1,000 creations took more than 30 s on the server. Behind a 30 s load balancer timeout, each of those is a 504 for a Sidecar that was created, and a retry can get a 409.
 
 ## Start-up and upgrades
 
@@ -95,9 +107,10 @@ Terraform 1.17.2 with the `hoophq/hoop` provider 0.0.22, parallelism 100, local 
 | Restart of 1 replica, `Recreate`, 3,000 live Sidecars | 1.341.1 | Same | API unreachable for 11 s. `/api/healthz` answered 20 s after the image change |
 | Rolling restart of 3 replicas, 3,000 live Sidecars | 1.341.1 | Same | 35 s. No failed health check. Every Sidecar completed a handshake again within 120 s |
 | Upgrade from 1.341.1, 3 replicas | 1.353.0 | 2.9 M sessions, 2.5 GB with indexes | Migrations took 14 s. Ready 24 s after the container started, 73 s after the image change |
+| Upgrade from 1.341.1, 3 replicas, started from 0 | 1.361.0 | 6,000 Sidecars, 153,000 connections, 1.9 M sessions (1.6 GB with indexes) | Migrations took 5.4–7.1 s per replica. Each replica was ready 6.6–8.4 s after it started. All 3 were ready within 35 s, image pull included |
 
-- Each boot sets every connection offline before the API starts: about 3 to 5 s at 153,000 connections. This step grows with the number of connections.
-- After each Control Plane pod start, also in a rolling restart, live connections show offline for 1 to 1.5 minutes, until each Sidecar sends its next handshake.
+- On 1.341.1, each boot sets every connection offline before the API starts: about 3 to 5 s at 153,000 connections. This step grows with the number of connections.
+- On 1.341.1, after each Control Plane pod start, also in a rolling restart, live connections show offline for 1 to 1.5 minutes, until each Sidecar sends its next handshake.
 - During the migration to 1.353.0, session writes waited about 14 s.
 - Kubernetes replaced 3,000 Sidecar pods with a new release in about 16 minutes (980 s). The Control Plane did not restart.
 
