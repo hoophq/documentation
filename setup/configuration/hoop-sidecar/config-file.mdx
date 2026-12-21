@@ -247,7 +247,7 @@ On release 1.361.0, all `grpc` and `spanner` listeners of a Sidecar share one [i
 
 - **Above idle, one 16 MiB stream took 3.4–21 times its message size** on 1.361.0: 3.4–8.2 times for one binary field, 8.4–21 times for short strings. On 1.341.1 it took 13.7–47.8 times.
 - **Why short strings still ran out of memory.** The budget counts the bytes of each message. Decoding a message of short strings took about 13.5 times its size, and that memory is outside the budget. The default budget at 1 GiB is about 512 MiB, room for 32 messages of 16 MiB. So with 25 or more streams, the Sidecar could run out of memory before any message had to wait. **An OOM kill ends every stream on the Sidecar.**
-- **With `inspection_budget_bytes: 33554432`** (32 MiB, two messages of 16 MiB), all 50 streams of 16 MiB short strings finished in every direction, at a peak of 435–576 MiB and the same throughput as with the default budget.
+- **For messages of many short fields, set `inspection_budget_bytes: 33554432`** (32 MiB, two messages of 16 MiB) on a 1 GiB Sidecar. With it, all 50 streams of 16 MiB short strings finished in every direction, at a peak of 435–576 MiB and the same throughput as with the default budget. 50 streams of 16 MiB binary fields peaked at 185–223 MiB. Messages wait for space more often: at most 128 wait at one time, and a message that waits 30 s is refused. Tested at 1 GiB with 16 MiB messages only; for another memory limit, 32 MiB per GiB is an estimate. Other shapes, such as `google.protobuf.Struct`, can decode larger and were not tested.
 
 On release 1.341.1, before the budget, each stream held several copies of its current message, and nothing capped the sum over streams:
 
