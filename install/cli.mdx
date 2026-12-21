@@ -250,6 +250,19 @@ curl -s localhost:19000/healthz     # ok
 curl -s localhost:19002/config | python3 -m json.tool
 ```
 
+### Edit the config while it runs
+
+On a terminal, `hoop start sidecar --config config.yaml` shows a dashboard, and its key line offers `e edit config`. Press `e` to edit `config.yaml` with its comments and anchors as you wrote them. The Sidecar keeps serving while you edit.
+
+- Each change runs the check the boot runs, TLS files included. The first problem shows under the text with its line, and that line is marked with `✕`.
+- `ctrl+s` with a problem writes nothing and says `Not saved, nothing written`.
+- `ctrl+s` with no problem replaces the file in one rename. The Sidecar applies it as it applies any edit to the file, within ten seconds, and the editor shows the log line: `config file configuration applied`, or `restart to apply it`. See [Editing the file of a running process](/setup/configuration/hoop-sidecar/config-file#editing-the-file-of-a-running-process).
+- A file the Sidecar cannot write, such as one on a read-only mount, gets the text beside it as `config.yaml.new`, and the editor names that path. If that write fails too, nothing is written and the text stays in the editor.
+- A file that changed on disk after you opened it is not written over. The editor shows both versions: `r` reloads the file and drops your edits, `esc` goes back to them.
+- `esc` with unsaved edits asks before it drops them.
+
+Under a Control Plane the configuration lives there, so the dashboard has no `e` key. `--log-format text` or `json` writes plain logs and shows no dashboard.
+
 ---
 
 ## Step 4: Watch it work
