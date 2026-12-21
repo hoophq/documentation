@@ -252,7 +252,7 @@ curl -s localhost:19002/config | python3 -m json.tool
 
 ### Edit the config while it runs
 
-On a terminal, `hoop start sidecar --config config.yaml` shows a dashboard, and its key line offers `e edit config`. Press `e` to edit `config.yaml` with its comments and anchors as you wrote them. The Sidecar keeps serving while you edit.
+On a terminal, the Sidecar shows a dashboard. When it runs standalone from its config file, with a license or `--no-login`, the dashboard's key line offers `e edit config`. Press `e` to edit `config.yaml` with its comments and anchors as you wrote them. The Sidecar keeps serving while you edit.
 
 - Each change runs the check the boot runs, TLS files included. The first problem shows under the text with its line, and that line is marked with `✕`.
 - `ctrl+s` with a problem writes nothing and says `Not saved, nothing written`.
@@ -261,7 +261,7 @@ On a terminal, `hoop start sidecar --config config.yaml` shows a dashboard, and 
 - A file that changed on disk after you opened it is not written over. The editor shows both versions: `r` reloads the file and drops your edits, `esc` goes back to them.
 - `esc` with unsaved edits asks before it drops them.
 
-Under a Control Plane the configuration lives there, so the dashboard has no `e` key. `--log-format text` or `json` writes plain logs and shows no dashboard.
+A run that logged in, such as the free plan's first run, or that connects to a Control Plane has no `e` key: there the Sidecar does not re-read its file when the file changes. `--log-format text` or `json` writes plain logs and shows no dashboard.
 
 ---
 
