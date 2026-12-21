@@ -243,6 +243,34 @@ hoop start sidecar --config config.yaml
 
 `--config` also reads `HOOP_SIDECAR_CONFIG`, which is the shape a Kubernetes deployment wants: mount the ConfigMap, set the variable, pass no arguments.
 
+### Edit the config file in a page
+
+`--edit` serves a page that edits the config file this run reads, checks it on this host, and reloads it on save:
+
+```bash
+hoop start sidecar --config config.yaml --edit
+```
+
+```
+level=INFO msg="config edit page listening" listen=127.0.0.1:9094 url="http://127.0.0.1:9094/?token=..." path=config.yaml
+```
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--edit` | off | Serves the edit page on a listener of its own. Without it, the Sidecar opens no such listener. |
+| `--edit-listen` | `127.0.0.1:9094` | The host:port of the page. Needs `--edit`. |
+
+- **The link is the way in.** The log prints it once. Its token is 32 random bytes, new at each start and valid until the process stops. A request without it gets `401` and reads and writes nothing.
+- **The page checks what only this host can check.** While you type, it runs the `--validate` check on the text, reads each TLS file the config names, and dials each upstream with a 2 s limit. A TLS file the host cannot read blocks the save.
+- **Save writes and reloads.** The file is replaced in one rename, with its mode and owner kept, and re-read as `SIGHUP` does: applied in place, or `restart to apply it`.
+- **A file it cannot write is not changed.** For a read-only mount or a ConfigMap, the page shows the diff and offers the new file as a download, to apply where the file comes from.
+
+<Warning>
+The page speaks plain HTTP. Keep it on loopback and reach it through `kubectl port-forward` or an SSH tunnel. Any other address logs a warning.
+</Warning>
+
+`--edit` needs a Sidecar that runs its file on its own. A run that connects to a Control Plane (logged in, or by a token) refuses it before it logs in: edit that configuration in the web app. `--validate`, `--migrate` and `--codec-test` refuse it too, because they exit before the page starts.
+
 Check it came up:
 
 ```bash
