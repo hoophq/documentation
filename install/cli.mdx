@@ -252,7 +252,7 @@ curl -s localhost:19002/config | python3 -m json.tool
 
 ### Edit the config while it runs
 
-On a terminal, the Sidecar shows a dashboard. When it runs standalone from its config file, with a license or `--no-login`, the dashboard's key line offers `e edit config`. Press `e` to edit `config.yaml` with its comments and anchors as you wrote them. The Sidecar keeps serving while you edit.
+On a terminal, the Sidecar shows a dashboard. When it runs standalone from its config file, with a license and no Control Plane, the dashboard's key line offers `e edit config`. Press `e` to edit `config.yaml` with its comments and anchors as you wrote them. The Sidecar keeps serving while you edit.
 
 - Each change runs the check the boot runs, TLS files included. The first problem shows under the text with its line, and that line is marked with `✕`.
 - `ctrl+s` with a problem writes nothing and says `Not saved, nothing written`.
