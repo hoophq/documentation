@@ -205,7 +205,7 @@ The listener form turns `raw` on; `string_fields` is set in the config file. Whe
 - A request message whose rendering is longer than the limit does not reach the upstream. The client gets `RESOURCE_EXHAUSTED` with `request message larger than the inspection limit of 65536 bytes (grpc.max_payload_bytes)`, and the trailer `x-hoop-denied: policy`.
 - No rule judges the message. The audit trail records a violation under the rule `inspection-limit`, with the same message.
 - On a client stream, the messages before it reach the upstream. It and the messages after it do not.
-- One exception: on a bidirectional stream where the upstream already answered, the client gets `INTERNAL` without `x-hoop-denied`. The refused message still never reaches the upstream.
+- On a bidirectional stream where the upstream already answered, the client gets the same status from release 1.360.0. Before 1.360.0, it got `INTERNAL` without `x-hoop-denied`. The refused message never reaches the upstream in either case.
 - It measures only the messages the lane renders. A message forwarded before the schema loads (`discover.fail_open`), on a method the descriptors do not define, or that the descriptors cannot decode (lenient lane) is not measured.
 - The limit applies to the rendering (protojson, or the field-number JSON of `raw`), not to the wire bytes. Escaped text makes a rendering longer than its message.
 - Responses are not refused. A response over the limit is judged on its first part and reaches the client whole.
