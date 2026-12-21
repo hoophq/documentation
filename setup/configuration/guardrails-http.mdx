@@ -1,7 +1,11 @@
 ---
 title: "Guardrails for HTTP Proxy"
-description: "Route traffic from a Python service (httpx, bearer tokens) through Hoop to an HTTPS backend, with access control, method restriction, path filtering, header inspection, and payload inspection."
+description: "Gateway: Route traffic from a Python service (httpx, bearer tokens) through Hoop to an HTTPS backend, with access control, method restriction, path filtering, header inspection, and payload inspection."
 ---
+
+import GatewayFallback from '/snippets/GatewayFallback.mdx';
+
+<GatewayFallback />
 
 This guide walks through putting Hoop between a Python service and an HTTPS
 backend so that every request is authenticated, inspected, and audited — the

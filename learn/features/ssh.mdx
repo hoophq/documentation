@@ -1,7 +1,11 @@
 ---
 title: "Bastion SSH"
-description: "Use standard SSH clients to access Hoop resources with certificate-based authentication."
+description: "Gateway: Use standard SSH clients to access Hoop resources with certificate-based authentication."
 ---
+
+import GatewayFallback from '/snippets/GatewayFallback.mdx';
+
+<GatewayFallback />
 
 Hoop exposes an SSH server in the gateway that accepts certificate-based authentication, allowing users to access Hoop resources through the standard SSH protocol — no Hoop CLI required. This is ideal for administrators who want to integrate Hoop's audit, guardrails, and data masking capabilities into existing bastion server workflows, or replace their bastion entirely with Hoop as a jump host.
 
@@ -95,6 +99,8 @@ hoop admin sshserver apply \
   --cert-attr key_id
 ```
 
+With `--cert-attr key_id`, the certificate must still list at least one principal: the login name the client uses (`alice` in `ssh alice@<gateway>`). The gateway refuses a certificate without principals.
+
 | Flag | Description |
 |------|-------------|
 | `--trusted-ca` | Public key of a trusted CA. Repeat the flag to add multiple CAs. |
@@ -148,7 +154,7 @@ This produces `alice-cert.pub` alongside the existing `alice` and `alice.pub` fi
 | `-O permit-port-forwarding` | Grant TCP port-forwarding for database access |
 
 <Note>
-  The `-n` principals list must contain the value the Hoop gateway will look up. For example, if the gateway is configured with `--cert-attr principal` and `--user-attr user_id`, one of the principals must be the user's Hoop `user_id`.
+  The `-n` principals list must contain the login name the client uses (`alice` in `ssh alice@<gateway>`), in both `--cert-attr` modes. The gateway refuses a certificate without principals. With `--cert-attr principal`, it must also contain the value the Hoop gateway will look up. For example, if the gateway is configured with `--cert-attr principal` and `--user-attr user_id`, one of the principals must be the user's Hoop `user_id`.
 </Note>
 
 ## Supported Resource Role Types

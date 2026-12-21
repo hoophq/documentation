@@ -1,8 +1,9 @@
 ---
 title: 'Kubernetes'
+description: "Install the Sidecar on Kubernetes with the hoopsidecar Helm chart: one release per upstream, no gateway, no agent."
 ---
 
-This page provides instructions on how to configure the Helm chart to install the Sidecar in any cloud provider.
+This page installs the Sidecar on any Kubernetes cluster with the `hoopsidecar-chart` Helm chart. This is the recommended way to run hoop on Kubernetes. To manage a fleet, also install the [Control Plane chart](/control-plane/deployment/kubernetes). The gateway and agent charts are the [fallback](/introduction/sidecar-or-gateway) for what the Sidecar does not cover.
 
 The chart deploys one Sidecar: a Deployment, the ConfigMap holding its configuration, a Secret holding its environment, a Service for the admin port, and a Service per lane you choose to publish. It depends on no other chart and needs no gateway, no agent and no control-plane database.
 

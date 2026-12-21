@@ -72,8 +72,9 @@ plus an optional Sidecar and a database for it to sit in front of. The
 subcommand picks the mode: the same image runs the gateway when it is started
 with `hoop start gateway`.
 
-The Control Plane publishes one port, `8009`. It opens no gRPC transport and
-starts no protocol proxies, so there is nothing else to expose.
+The Control Plane publishes one port, `8009`. The process also opens the
+gateway's gRPC port `8010`, but Sidecars never use it, so the file does not
+publish it.
 
 The Sidecar is behind a profile because its token does not exist until the
 Control Plane issues one, and a Sidecar without a token exits rather than

@@ -1,31 +1,40 @@
 ---
 title: "Overview"
-description: "The full Hoop platform: web app, agents, session recording, access requests and integrations."
+description: "The gateway: the fallback for what the Sidecar does not cover. Human access with identity, session replay, runbooks, RDP, AWS SSM and generic TCP."
 ---
 
-The Hoop Gateway is Hoop's full platform. It is a layer 7 gateway that sits between engineers, AI agents, service accounts and your infrastructure, with a web app for administration, agents deployed next to each resource, and a broad feature set built on top: access requests, session recording, runbooks, resource provisioning, identity federation and integrations with Slack, Teams, Jira and your SIEM.
+The gateway is the fallback. Run hoop as a [Sidecar](/core-concepts/sidecar) unless you need something on the list below. The gateway still ships and is still supported, and everything documented under this section works today.
 
-It is fully supported, and everything documented under this section works today.
+The gateway is a layer 7 gateway between engineers, service accounts and your infrastructure. It has a web app for administration and an agent deployed next to each group of resources. Clients reach a resource through the gateway, and the agent carries the traffic to it.
 
-<Note>
-  **Starting fresh?** Begin with the [Sidecar](/core-concepts/sidecar). It installs in one command, runs from a single config file, and needs no gateway, agent or database. The Gateway is where you go when you need the full platform. See [Getting Started](/introduction/getting-started).
-</Note>
+---
+
+## Use the gateway when the Sidecar does not cover it
+
+- **Human access with identity:** per-user RBAC, access requests and IdP login for each connection.
+- **Session recording and replay**, runbooks, or the web terminal.
+- **Resources the Sidecar does not reach:** RDP, AWS SSM, generic TCP, custom command-line connections, or a stdio MCP server.
+- **The upstream credential kept from the application:** the gateway holds it, so the application never has the key. The `client-stdio` MCP transport is the exception: it sends the connection's environment to the client machine.
+- **Interactive SSH with replay**, which the Sidecar `ssh` listener does not record.
+- **PII detection on RDP screens** (feature flags `experimental.rdp_pii_detection` and `experimental.rdp_pii_guard`), which needs Microsoft Presidio and an OCR engine.
+
+For everything else, start with the Sidecar. See [Sidecar or Gateway](/introduction/sidecar-or-gateway) for the Sidecar's limits.
 
 ---
 
 ## Gateway or Sidecar?
 
-| | [Sidecar](/core-concepts/sidecar) | Hoop Gateway |
+| | [Sidecar](/core-concepts/sidecar) | Gateway |
 |---|---|---|
-| Deployment | one binary, one config file | gateway service, database, identity provider, one agent per network |
-| Dependencies | none | PostgreSQL, an IdP, deployed agents |
-| Administration | the config file, and the [Control Plane](/core-concepts/control-plane) at scale | web app |
-| Data Masking | [in-Sidecar, config-driven](/features/data-masking) | [DLP providers, per resource role](/learn/features/live-data-masking) |
-| Guardrails | [typed rules, deny or defer](/features/guardrails) | [regex patterns, block, warn or require approval](/learn/features/guardrails) |
-| Also includes | — | access requests, session recording, runbooks, secrets management, resource provisioning, MCP server, SSH, chat and ticketing integrations |
-| Licensing | free for one rule per feature | Enterprise |
+| Role | the way to run hoop | the fallback |
+| Deployment | one binary, one config file, next to each resource | gateway service, PostgreSQL, one agent per network; an identity provider is optional (local login by default) |
+| Administration | the config file, and the [Control Plane](/core-concepts/control-plane) for a fleet | web app |
+| Data Masking | [in the Sidecar, with alcatraz](/features/data-masking); no external service | [on the agent](/learn/features/live-data-masking), with `DLP_PROVIDER`: `alcatraz`, `mspresidio` or `gcp` (the default when unset) |
+| Guardrails | [typed rules, deny or defer](/features/guardrails) | [word lists and regex patterns](/learn/features/guardrails) |
+| Only here | | access requests, session recording and replay, runbooks, the web terminal, RDP, AWS SSM, generic TCP |
+| Licensing | free for one guardrail rule and one masking rule | Enterprise |
 
-The two are converging: the Gateway becomes the [Control Plane](/core-concepts/control-plane), and the two run in parallel through the transition.
+The [Control Plane](/core-concepts/control-plane) that manages Sidecars is the gateway binary, started with `hoop start control-plane`.
 
 ---
 
@@ -39,11 +48,11 @@ Organizations managing access to critical infrastructure run into the same five 
 - No clear answer to *which identity accessed what, and when*
 - Sensitive data exposed during ordinary access sessions
 
-The Gateway sits between your users and your infrastructure and enforces controls inline at the wire protocol, for engineers, AI agents and service accounts alike.
+The gateway sits between your users and your infrastructure and enforces controls inline at the wire protocol.
 
 <AccordionGroup>
   <Accordion title="AI Agent Enablement">
-    Agents reach real data through the same gateway engineers use, with PII masked at the wire, destructive operations blocked, and every session recorded.
+    Agents reach real data through the same gateway engineers use, with PII masked, destructive operations blocked, and every session recorded. For agents without human users, the [Sidecar](/core-concepts/sidecar) is the default.
   </Accordion>
   <Accordion title="Improve Engineering Productivity">
     Provide secure, audited access to databases while masking sensitive data. Developers run queries without ever handling production credentials.
@@ -77,7 +86,7 @@ The Gateway sits between your users and your infrastructure and enforces control
     Agents and resource roles.
   </Card>
   <Card title="Integrations" icon="puzzle-piece" href="/integrations/slack">
-    Slack, Teams, Jira, SIEM, Svix, AWS and Microsoft Presidio.
+    Slack, Teams, Jira, SIEM, Svix, AWS, and Microsoft Presidio as an optional masking provider.
   </Card>
 </CardGroup>
 

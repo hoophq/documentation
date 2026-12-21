@@ -1,8 +1,11 @@
 ---
 title: 'API Keys'
-description: 'Create, rotate, and revoke API keys for headless access to the Hoop Gateway'
+description: 'Gateway: Create, rotate, and revoke API keys for headless access to the Hoop Gateway'
 ---
 
+import GatewayFallback from '/snippets/GatewayFallback.mdx';
+
+<GatewayFallback />
 
 API Keys authenticate to the Hoop Gateway without an interactive browser login. Each key is a random string prefixed with `hpk_` that works as a bearer token for both the REST API and the CLI.
 

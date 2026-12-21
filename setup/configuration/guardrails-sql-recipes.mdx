@@ -1,7 +1,11 @@
 ---
 title: "SQL Guardrail Recipes"
-description: "Tested regex recipes for complex SQL: tautologies, subqueries, CTEs, joins, and missing WHERE clauses"
+description: "Gateway: Tested regex recipes for complex SQL: tautologies, subqueries, CTEs, joins, and missing WHERE clauses"
 ---
+
+import GatewayFallback from '/snippets/GatewayFallback.mdx';
+
+<GatewayFallback />
 
 Simple patterns catch simple mistakes. Real queries span multiple lines, hide writes behind CTEs, and scope deletes with subqueries. This page gives you **tested patterns for those harder cases**, plus safe queries to verify each rule before it reaches production.
 

@@ -562,7 +562,7 @@ $ ssh ai-endhost 'X=cat; $X /root/.aws/credentials'
 hoop: reads cloud credential material
 ```
 
-The lane writes no `message:`, so the refusal carries the model's own title. Set `message:` to say the same thing for every verdict instead.
+The lane writes no `message:`, so the refusal carries the model's own title. A verdict the cache reuses for another command line, even one that differs only in spacing, sends `refused by risk analysis` instead. Set `message:` to say the same thing for every verdict.
 
 ### What it classifies
 

@@ -1,17 +1,54 @@
 ---
 title: "Quickstart"
-description: "What to do with a running Sidecar"
+description: "Run one Sidecar in front of Postgres, then watch it mask, refuse and record."
 ---
 
-You have a Sidecar running from the file in [Overview](/introduction/getting-started#run-it). This page is what to do with it: confirm what it resolved, watch the rules fire, read what it recorded, and reshape the file as your setup grows.
+Run one Sidecar in front of a Postgres database, then confirm what it resolved, watch the rules fire, read what it recorded, and reshape the file as your setup grows. [Install the CLI](/install/cli) first.
 
-Every command below assumes that file and a Sidecar started with it. The commands that read the Sidecar's state use `admin.api_listen`, which is off unless set. Make sure the file has it:
+---
 
-```yaml
+## Run it
+
+One file describes a Sidecar: where it listens, what it sits in front of, and the rules it applies. This one masks emails in every response and refuses destructive statements.
+
+```yaml config.yaml
+log_level: info
+
 admin:
-  listen: 127.0.0.1:19000       # /healthz /readyz
-  api_listen: 127.0.0.1:19002   # /config /api/*
+  listen: 127.0.0.1:19000        # /healthz /readyz
+  api_listen: 127.0.0.1:19002    # /config /api/*, no authentication: keep it on loopback
+
+audit:
+  file: "-"                      # JSON lines on stdout
+  query_sessions: 500            # backs /api/sessions and /api/events
+
+mask:                            # one Data Masking rule
+  rules:
+    - {name: emails, entities: [EMAIL_ADDRESS], strategy: redact}
+
+guardrails:                      # one Guardrail
+  rules:
+    - name: no-destructive-sql
+      type: operation
+      operations: [drop, delete, truncate]
+      message: destructive statements are not permitted
+
+listeners:
+  - name: localdb
+    protocol: postgres
+    listen: 127.0.0.1:15432      # where clients connect
+    upstream: 127.0.0.1:5432     # your real database
 ```
+
+This file sits at the free tier: one Data Masking rule and one Guardrail.
+
+```bash
+hoop start sidecar --config config.yaml
+```
+
+On the free plan the first run prints a link and a code. An admin approves the code in the web app, and the login is saved for the next run. See [Connect a Sidecar](/control-plane/connect-sidecar#connect-with-approval-no-token).
+
+No gateway, no agent and no Presidio are involved. Every command below assumes this file and a Sidecar started with it.
 
 ---
 
@@ -44,6 +81,15 @@ Point the client at the Sidecar's port instead of the resource's. Nothing else a
 
 ```bash
 PGSSLMODE=disable psql -h 127.0.0.1 -p 15432 -U postgres
+```
+
+The demo below reads a `customers` table. On an empty database, create it through the Sidecar:
+
+```sql
+CREATE TABLE customers (name text, email text);
+INSERT INTO customers VALUES
+  ('Ada Lovelace', 'ada@example.com'),
+  ('Grace Hopper', 'grace@example.com');
 ```
 
 The Sidecar reads the wire protocol, so it needs the connection in the clear. Terminate TLS in front of it — see [Running the Sidecar](/install/cli#running-the-sidecar) for the Envoy shapes.
@@ -100,19 +146,24 @@ FATAL:  destructive statements are not permitted
 
 That is a real pgwire error carrying the `message` you wrote in the config, so the developer reads the reason in `psql` instead of watching a connection drop. On an HTTP listener the same denial arrives as `403` with an `X-Hoop-Denied` header.
 
-`operation` is one of eight rule types. Deny by table, by pattern, by detected PII, by HTTP resource or status, by word list, or by AI verdict — all in [Guardrails](/features/guardrails).
+`operation` is one of twelve rule types. Deny by table, stored procedure, pattern, word list, detected PII, HTTP path, status or header, gRPC status, MCP tool or codec metadata. Every type is in the [Guardrail Rules Reference](/setup/configuration/hoop-sidecar/policy-rules#the-rule-types); the AI verdict is the [AI Analyzer](/features/agentic-access).
 
 ---
 
 ## Measure before you deny
 
-A rule set that reaches a lane enforces — there is no observe-only switch to leave off. To measure first, run the new rules on a lane pointed at a staging copy of the resource, send real query shapes through it, and read what got denied:
+`guardrails.mode` defaults to `enforce`. To measure first, set `mode: observe`: every rule is evaluated and no rule denies. The statement is allowed, and its `statement` event names the rule that would have refused it in `metadata["guardrails.would_deny"]`. Read what would have been denied:
 
 ```bash
-curl -s 'localhost:19002/api/events?kind=violation' | python3 -m json.tool
+curl -s 'localhost:19002/api/events?kind=statement&limit=500' | python3 -c '
+import json, sys
+for e in json.load(sys.stdin)["events"]:
+    rule = (e.get("metadata") or {}).get("guardrails.would_deny")
+    if rule:
+        print(rule, e.get("statement", ""))'
 ```
 
-Each `violation` names the rule that fired and the message the client read, so an over-broad rule is visible by name before it reaches production. For a rule you want live on production without deciding on its own, give it `action: defer` and let [OPA](/setup/configuration/hoop-sidecar/policy-rules#deferring-to-opa) allow it while you watch the findings.
+An over-broad rule is visible by name before it denies anything. Observe mode applies to the whole listener: no guardrail rule, inherited ones included, no OPA decision (even a fail-closed one when OPA is unreachable) and no AI analyzer verdict denies. Only a stream the codec cannot parse safely, and a failed audit write without `audit.fail_open`, still deny. For a rule you want live on production without deciding on its own, give it `action: defer` and let [OPA](/setup/configuration/hoop-sidecar/policy-rules#deferring-to-opa) allow it while you watch the findings.
 
 ---
 
