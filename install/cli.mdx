@@ -89,7 +89,7 @@ import Prerequisites from '/snippets/GettingStartedPrerequisites.mdx';
 
 The same binary also runs the Sidecar directly — an inspecting proxy that decodes the wire protocol between a client and a database or an API, evaluates every statement against policy, records an audit trail, and masks sensitive values in the response.
 
-It routes nothing and terminates no client TLS. A client can dial it directly:
+A client can dial it directly. On [supported listeners](/setup/configuration/hoop-sidecar/config-file#the-client-leg-is-a-different-hop), the Sidecar can terminate client TLS itself:
 
 <Diagram chart={`
 flowchart LR
@@ -214,7 +214,7 @@ Guardrails, masking and audit behave as they do on a Postgres lane. Two differen
 
 ## Step 2: Validate before you deploy
 
-Nothing needs to be running. The validator builds every lane and reports every problem in one run:
+Validation builds every listener and reports problems together. It does not open listeners or start a login. It can contact a configured Control Plane or fetch remote resources:
 
 ```bash
 hoop start sidecar --config config.yaml --validate
@@ -241,7 +241,17 @@ hoop start sidecar --config config.yaml
   A run with a token, a service account or a license does not log in. `--no-login` runs standalone and needs a license.
 </Note>
 
-`--config` also reads `HOOP_SIDECAR_CONFIG`, which is the shape a Kubernetes deployment wants: mount the ConfigMap, set the variable, pass no arguments.
+Without `--config`, the CLI reads `HOOP_SIDECAR_CONFIG`, then the older `HOOP_INSPECT_CONFIG`. On Kubernetes, mount the ConfigMap and set the variable. Images before 1.149.0 use `hoop start inspect`.
+
+For a standalone deployment, pass a [license](/setup/configuration/hoop-sidecar/config-file#licensing):
+
+```bash
+hoop start sidecar --config config.yaml --license /etc/hoop-inspect/license.json
+```
+
+Running `hoop start sidecar` without a file at a terminal opens [first-run setup](/control-plane/connect-sidecar#connect-with-approval-no-token). If you see only a loopback URL on port `15321` or another free port, the built-in page redirects to the documentation. It does not inspect traffic, enforce policy or write audit events.
+
+Release builds send [usage counts](/setup/configuration/hoop-sidecar/telemetry#usage-analytics) to Segment. Set `HOOP_SIDECAR_ANALYTICS=off` before starting to disable them.
 
 Check it came up:
 

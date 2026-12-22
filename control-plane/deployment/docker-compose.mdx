@@ -123,7 +123,7 @@ To run it on a host your Sidecars can reach, follow the section below instead.
     docker compose --profile sidecar up -d
     ```
 
-    The Control Plane holds no configuration for this Sidecar yet, so the first handshake answers `412` and the Sidecar imports the document the compose file carries. The log says `configuration imported into the control plane`, and the Sidecar appears in the fleet with a recent check-in.
+    The Sidecar reports the Compose stack's config file and runs from disk. Check that it appears in the fleet with a recent check-in.
   </Step>
   <Step title="Try it">
     ```sh
@@ -136,9 +136,9 @@ To run it on a host your Sidecars can reach, follow the section below instead.
     `FATAL: destructive statements are not permitted through this lane` — the
     one guardrail the compose file ships with.
 
-    From here, edit the configuration in the Control Plane. The local file has
-    done its job; on the next start its listeners are ignored with a warning
-    rather than merged. See [Connect a Sidecar](/control-plane/connect-sidecar).
+    To edit centrally, check the reported file and select **Manage in Hoop**.
+    The Sidecar then uses the managed configuration instead of the local
+    listeners. See [Configuration ownership](/control-plane/connect-sidecar#configuration-ownership).
   </Step>
 </Steps>
 

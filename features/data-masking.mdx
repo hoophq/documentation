@@ -23,7 +23,36 @@ Detection runs inside the Sidecar process, with the [alcatraz](https://github.co
 
 Most entity types are patterns, and many are checksum-verified, such as credit cards (Luhn) and IBANs. Alcatraz also registers three credential types: `AWS_ACCESS_KEY`, `JWT` and `PRIVATE_KEY`.
 
-`PERSON`, `LOCATION`, `ORGANIZATION` and `NRP` have no pattern. They need an ONNX model that the `pii.ner` block loads. Without that block, a rule that names one of them is refused at startup. The `hoophq/hoopsidecar:<version>-alcatraz` images carry the model at the `pii.ner` default paths, so the block needs no paths there; it is still required. See [Container Images](/install/container-images).
+### Names, places and organizations
+
+`PERSON`, `LOCATION`, `ORGANIZATION` and `NRP` (nationality, religion or political group) require named entity recognition (NER). Without `pii.ner`, the Sidecar refuses a detection rule that asks for one of these types.
+
+The `-alcatraz` and `-distroless-alcatraz` [Sidecar images](/install/container-images) include the model and ONNX Runtime at the default paths. Enable the model explicitly:
+
+```yaml config.yaml
+pii:
+  ner: {}
+mask:
+  rules:
+    - {name: names, entities: [PERSON], strategy: redact}
+```
+
+On another image or a host, run `alcatraz models download --dest /opt/alcatraz/models` before starting the Sidecar. Mount the downloaded directory where the Sidecar can read it. The Sidecar verifies the model files against their expected checksums at load time and never downloads them at runtime.
+
+| `pii.ner` field | Setting |
+|---|---|
+| `models_dir` | Parent of `KnightsAnalytics_distilbert-NER/`. Default: `/opt/alcatraz/models`. |
+| `backend` | `ort` (ONNX Runtime) on builds that support it, otherwise `go`. Selecting `ort` on a build without support stops startup. |
+| `ort_library` | Path to the runtime library. Default: `/opt/alcatraz/ort/releases/1.28.0/lib/libonnxruntime.so`. Only used by `ort`. |
+| `threads` | Threads per inference on `ort`, from 1 to 16. Default: 2. Ignored by `go`. |
+
+Use `ort` for large result sets. The macOS and Windows CLIs use `go` only. Inference runs per value, so even one column of names can add substantial latency on `go`.
+
+**Restart after a model or backend change.** Reloading rules reuses the loaded model. An `ort` process refuses a reload that would load a second runtime session, including a change to `models_dir`, `ort_library` or `threads`. On `go`, a new model configuration loads another engine and keeps the previous one in memory until restart. The Control Plane serves `pii.ner` only to Sidecars that report `pii_ner`.
+
+<Warning>
+An ICA listener and `pii.ner` cannot both use `ort` in the same process. Run separate Sidecars with the `-ica` and `-alcatraz` images, or set `pii.ner.backend: go` or `ica.options.ner_backend: go` before validating the configuration.
+</Warning>
 
 ---
 
@@ -44,20 +73,29 @@ mask:
 - {name: national-ids, entities: [US_SSN, BR_CPF], strategy: redact}
 ```
 
-Detection needs no configuration of its own: **omit `pii` and every supported entity is enabled.** Add the section only to narrow the set, which also makes it exhaustive — a `mask` rule naming a type outside the list is then refused at startup rather than silently masking nothing.
+Omit `pii` to enable every built-in detector. A broad detector does not mask more data by itself: only the entities in a mask rule are rewritten. Use `pii.entities` to specify the complete set available to detection rules:
 
 ```yaml config.yaml
 pii:                              # optional
   entities: [EMAIL_ADDRESS, US_SSN, CREDIT_CARD, BR_CPF, IBAN_CODE]
 ```
 
-The same query now comes back rewritten:
+Alternatively, subtract types that match ordinary business data. `pii.ignored` removes them from the default set or from `pii.entities` if supplied. The Sidecar rejects unknown names in either list, an empty set after subtraction, and detection rules that ask for a disabled type.
+
+```yaml config.yaml
+pii:
+  ignored: [URL, DATE_TIME, ABA_ROUTING, AU_TFN, AU_ACN, US_ITIN]
+```
+
+These settings also affect [PII guardrails](/setup/configuration/hoop-sidecar/policy-rules#pii) and [what the analyzer redacts](/setup/configuration/hoop-sidecar/risk-analysis#what-leaves-the-process). To stop masking one type without changing those checks, edit `mask.rules` instead.
+
+With the email and SSN mask rules above, the client sees:
 
 ```
-     name     |          email           |     ssn     |          iban
---------------+--------------------------+-------------+------------------------
- Ada Lovelace | [REDACTED:EMAIL_ADDRESS] | ***-**-6789 | ******************5432
- Grace Hopper | [REDACTED:EMAIL_ADDRESS] | ***-**-4321 | ******************3000
+     name     |          email           |     ssn
+--------------+--------------------------+-------------
+ Ada Lovelace | [REDACTED:EMAIL_ADDRESS] | ***-**-6789
+ Grace Hopper | [REDACTED:EMAIL_ADDRESS] | ***-**-4321
 ```
 
 <Warning>
@@ -74,8 +112,8 @@ Both are reported as `US_SSN`. Prefer a `columns` rule for a column you can name
 
 | Field | Meaning |
 |---|---|
-| `entities` | List of entity types to rewrite wherever they appear. **A list**, even for one type. Required unless `columns` is set. |
-| `columns` | Result-set column names to mask outright, compared case-insensitively. |
+| `entities` | List of entity types to detect and rewrite. Required unless `columns` is set. Beside `columns`, one optional entity labels the audit record only. |
+| `columns` | Result-set column names or supported field paths to mask outright, compared case-insensitively. |
 | `strategy` | `redact`, `mask`, `partial` or `hash`. Empty means `redact`. |
 | `keep_last` | Tail length for `partial`. Default `4`. |
 | `mask_char` | Replacement character for `mask` and `partial`. Default `*`. |
@@ -97,16 +135,23 @@ Both are reported as `US_SSN`. Prefer a `columns` rule for a column you can name
 
 Two ways to name what gets masked, and they fail in opposite directions.
 
-**Entity rules** mask by detection. They work anywhere a value appears, including inside an opaque HTTP body or an MCP tool result, where the protocol names nothing — and they miss whatever the detector does not recognize.
+**Entity rules** mask detected values, including in text and MCP tool results. They miss whatever the detector does not recognize.
 
-**Column rules** mask by position. They cannot miss, because they never guess. They only work where the protocol names its values: result-set columns, JSON keys in an HTTP body, and, on a raw gRPC listener, the response fields `string_fields` declares, by field number.
+**Column rules** mask the whole value without detection. Use them for named result-set columns, JSON keys in HTTP responses and the `string_fields` declared by field number on a raw gRPC listener.
 
+```yaml
+mask:
+  rules:
+    - {name: identifiers, columns: [ssn], entities: [US_SSN], strategy: redact}
 ```
-postgres  SELECT ssn FROM customers   →  ***-**-6789   column rule caught it
-HTTP      POST {"x":"123-45-6789"}    →  123-45-6789   no detection, no column
-```
 
-Use column rules for the columns you know, and entity rules for everything else.
+Here even a placeholder in `ssn` is masked. The audit record says `US_SSN` instead of `column:ssn`. This does not scan other columns for SSNs. Two labels on a column rule are refused.
+
+In [HTTP JSON responses](/setup/configuration/hoop-sidecar/protocols/http#masking), `columns: [data]` covers every string or number under `data`, `data.password` covers that path, and `password` matches that key at any depth. Array positions are omitted from paths. The longest matching path wins. For a tie, the match nearest the leaf wins.
+
+<Warning>
+Check the response format before relying on a column rule. For example, [MySQL binary rows](/setup/configuration/hoop-sidecar/protocols/mysql#masking) leave numeric fields unchanged. [MCP](/setup/configuration/hoop-sidecar/protocols/mcp#masking) supports entity rules only. The Sidecar refuses masking at startup on protocols that support neither mechanism.
+</Warning>
 
 ---
 

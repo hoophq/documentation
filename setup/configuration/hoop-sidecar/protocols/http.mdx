@@ -26,6 +26,30 @@ listeners:
 
 ---
 
+## Reverse proxy with a URL upstream
+
+Use a URL for `upstream` when a browser connects to the Sidecar but the origin expects its own `Host`. Use `host:port` to preserve the client's `Host` instead.
+
+```yaml config.yaml
+listeners:
+  - name: web
+    protocol: http
+    listen: http://127.0.0.1:19999
+    upstream: https://grafana.internal
+```
+
+Use only the origin, with no path, query or user information. `http://` defaults to port 80 and `https://` to 443. A Unix socket listener still takes a socket path for `listen`, but can use a URL for `upstream`.
+
+An HTTPS upstream enables TLS, sends SNI and verifies the certificate against the origin name. Add `upstream_tls` for a private CA or client certificate. An HTTPS `listen` requires `downstream_tls`. An HTTP URL rejects the TLS block for that leg.
+
+With a URL upstream, the Sidecar sets `Host` to the origin, moves the incoming host to `X-Forwarded-Host` and sets `X-Forwarded-Proto` to `https` with `downstream_tls`, otherwise `http`. It discards client copies of both forwarded headers and does not add `X-Forwarded-For`. An absolute request target such as `http://other/x` becomes `/x`.
+
+The Sidecar refuses requests it cannot frame. It rewrites the WebSocket handshake like any other request. Only an accepted `Upgrade` or `CONNECT` ends HTTP rewriting. Sending bytes before the server answers closes the connection.
+
+If the browser leaves the proxy after login, check the application's public URL, redirect targets and cookie domains. Host rewriting does not change `Location`, cookie domains or response bodies. For WebSockets, check the origin server's `Origin` allowlist.
+
+The Control Plane sends URL addresses only to Sidecars that advertise `address_url`.
+
 ## The normalized resource
 
 Policy keyed on raw paths needs a regex per endpoint. The codec collapses dynamic segments to `*`, so `/users/12345/orders/98765` becomes `/users/*/orders/*` and one `http_resource` rule covers the endpoint:
@@ -62,6 +86,7 @@ listeners:
       capture_body: true
       max_body_bytes: 65536       # the default
       headers: [Content-Type]     # allowlist; there is no capture-all
+      sensitive_query_params: [partner_secret, session_key]
 ```
 
 | Field | Meaning |
@@ -69,7 +94,10 @@ listeners:
 | `capture_body` | Includes request and response bodies in the statement. A `pii` or `pattern_match` rule that reads payloads needs it. It is optional for the analyzer, which judges a request from its request line and headers without it. A lane that holds for review, and an `http.sql` block on its routes, capture request bodies without it; response bodies still need it. |
 | `max_body_bytes` | Truncates a captured body. Default 64 KiB. |
 | `headers` | Headers exposed to policy, the audit trail and the analyzer, matched case-insensitively. An `http_header` rule may name only headers listed here. `authorization`, `cookie`, `proxy-authorization` and `set-cookie` can never be listed. |
+| `sensitive_query_params` | Adds names to the built-in list of sensitive query parameters. It cannot remove defaults such as `access_token`, `api_key`, `key`, `sig` and `X-Amz-Signature`. |
 | `sql` | Reads the SQL a JSON API carries in its request body. See [SQL in request bodies](#sql-in-request-bodies). |
+
+The Sidecar replaces each matching value with `[redacted]` in the request line, `http.query` and `http.target` before audit, OPA or the AI Analyzer sees it. Names and positions remain visible. This changes the inspection record, not the query the origin receives.
 
 ## SQL in request bodies
 
@@ -151,7 +179,7 @@ listeners:
 - **What is admitted.** Every row of an admitted request names `name` as the principal. A token names no person, so per-user rows need a per-user token.
 - **The token stays in the Sidecar.** The Sidecar removes the header before the upstream. The token never reaches an audit row, policy input or an analyzer prompt.
 - **Refused at startup.** `--validate` and startup refuse an `http.headers` entry that names the token header. They also refuse a `header` that the upstream, HTTP framing or the Sidecar already uses, such as `authorization`, `cookie`, `host` or `via`.
-- **Only the header is removed.** An admitted caller that copies the token into another header, a chunked trailer or the body sends it on.
+- **Keep the token in its header.** The [credential placement check](#credential-placement) can refuse a request that repeats it elsewhere.
 - **The reserved route is guarded too.** [`/.well-known/hoop/`](/setup/configuration/hoop-sidecar/agent-approvals#read-the-status-on-an-http-listener) answers only a caller the token admits.
 - **Closed connections.** The lane closes the connection when it cannot read a request head, when the client sends bytes before the server answers an `Upgrade` or `CONNECT`, or when the codec cannot decode client bytes. After the server grants a switch, the tunnel is not checked again.
 - **No TLS of its own.** The token travels as written. Set `downstream_tls`, or put TLS in front of the listener.
@@ -172,6 +200,16 @@ listeners:
 **From an OpenAI vault.** The vault fills the placeholder anywhere in a request to the Sidecar's host, the URL and the body included, and has no setting that limits where. Keep the token in its header. See [Tokens go in headers only](/integrations/openai-agents#tokens-go-in-headers-only).
 
 ---
+
+## Credential placement
+
+Every HTTP listener checks for a known credential outside its own header. This includes the admitted caller token and the value after the scheme in `Authorization`. A match returns 403 before forwarding. Look for `credential-placement` under `anonymous` in the audit trail. The recorded path redacts the credential and omits the query.
+
+The check covers the raw and percent-decoded request line, other header names and values, the dechunked body, chunk extensions and trailers. It skips values shorter than 16 bytes. It does not decode compressed bodies, base64 or JSON escapes, isolate a Basic password, inspect bytes after a protocol switch or prevent an upstream from echoing `Authorization`.
+
+The Sidecar also checks pending requests on the connection and remembers up to 64 credentials from successful 2xx requests for one hour. Remembered values must contain a letter and a digit and no whitespace, `;` or `,`. A rule reload clears them. If unrelated requests start failing, check whether an endpoint accepted a common path segment as a bearer token.
+
+The Sidecar refuses a request head over 1 MiB or a request that would require checking more than 128 credentials.
 
 ## h2 and h2c
 
@@ -216,7 +254,9 @@ What it costs:
 - A chunked body the lane cannot frame is refused at once with a 403. The lane would otherwise wait for it forever.
 - A streaming upload reaches the upstream only once it ends.
 - A client that sends `Expect: 100-continue` sends the body only after its own timeout, 1 second by default in curl and in Go's `http.DefaultTransport`. The upstream has not seen the headers, so no `100 Continue` comes back. curl sends the header for a body over 1 MiB, and `-H 'Expect:'` removes it. Go sends it only when the caller sets it.
-- A WebSocket message sent in fragments does not wait for its last fragment. Its earlier fragments reach the upstream before the message is judged.
+- A fragmented client WebSocket message waits for its final fragment, as do intervening pings and closes. The Sidecar refuses a message still incomplete at 8 MiB or spanning more than 16,384 frames. An invalid client frame closes the connection.
+
+If the upstream closes an idle connection before either side sends bytes, the Sidecar connects once more. It does not retry after a response such as `408` or after sending the request.
 
 ---
 

@@ -205,13 +205,50 @@ The listener form turns `raw` on; `string_fields` is set in the config file. Whe
 - A request message whose rendering is longer than the limit does not reach the upstream. The client gets `RESOURCE_EXHAUSTED` with `request message larger than the inspection limit of 65536 bytes (grpc.max_payload_bytes)`, and the trailer `x-hoop-denied: policy`.
 - No rule judges the message. The audit trail records a violation under the rule `inspection-limit`, with the same message.
 - On a client stream, the messages before it reach the upstream. It and the messages after it do not.
-- One exception: on a bidirectional stream where the upstream already answered, the client gets `INTERNAL` without `x-hoop-denied`. The refused message still never reaches the upstream.
+- The same status applies on a bidirectional stream even after the upstream has answered.
 - It measures only the messages the lane renders. A message forwarded before the schema loads (`discover.fail_open`), on a method the descriptors do not define, or that the descriptors cannot decode (lenient lane) is not measured.
 - The limit applies to the rendering (protojson, or the field-number JSON of `raw`), not to the wire bytes. Escaped text makes a rendering longer than its message.
-- Responses are not refused. A response over the limit is judged on its first part and reaches the client whole.
+- `refuse_over_limit` does not refuse responses. The Sidecar judges the first part of an oversized rendering but still enforces the separate 16 MiB message limit.
 - It works with `descriptors`, `raw`, `discover` (once the schema loads) and on [Spanner](/setup/configuration/hoop-sidecar/protocols/spanner) lanes.
 
 Startup refuses `refuse_over_limit` without `capture_payload`: without a rendering, no message is measured.
+
+### Wire message limit
+
+The Sidecar holds individual messages for inspection, not entire streams. The fixed limit is **16 MiB per held message** on both gRPC and Spanner. Increasing `max_payload_bytes` cannot raise it.
+
+| Direction | When the Sidecar holds a message |
+|---|---|
+| Request | `capture_payload` or `strict` |
+| Response | `capture_payload`, `strict` or masking |
+
+The limit does not apply to messages forwarded without inspection, including during fail-open discovery before the schema loads. Without strict mode or masking, an undefined method passes uninspected. With either, the Sidecar refuses the method before contacting the upstream.
+
+A larger message never reaches its destination. Earlier messages on the stream may have arrived. The client gets `RESOURCE_EXHAUSTED` with `x-hoop-denied: limit` in trailing metadata, even if a bidirectional stream has already returned data.
+
+Look for `grpc message refused: the lane cannot hold it for inspection` in the logs. The audit trail records the first refusal per call as an `inspection-limit` violation with the direction and reason. Response status rules cannot override it. The session counts as denied and an approval with `spend_approval_on: accepted` stays spent.
+
+### Shared inspection budget
+
+Set `inspection_budget_bytes` at the **top level** to bound the combined bytes of messages held by all gRPC and Spanner listeners in one Sidecar. Restart after changing it.
+
+```yaml config.yaml
+inspection_budget_bytes: 268435456  # 256 MiB
+```
+
+Omitting the key or setting it to zero uses half the container's cgroup memory limit. Without a container limit there is no aggregate budget. A negative value is invalid. Check the startup log `grpc inspection budget` for `source` (`config`, `cgroup` or `none`), `bytes` and `wait`. If you see `grpc inspection budget not set`, check cgroup access or set an explicit value.
+
+Leave memory for decoding and network buffers. Decoding many small fields can take ten times the message size or more. With a budget, each client connection allows 100 concurrent calls and each stream has a 64 KiB receive window. Allow about 6.3 MiB per client connection plus 64 KiB per upstream call. The window can limit throughput to about 64 KiB per round trip per stream.
+
+The Sidecar reserves space before reading a message and releases it on forwarding or call completion. While waiting, HTTP/2 flow control slows the sender. Requests for space are served in order, so one large message can delay smaller ones.
+
+| Symptom | Cause and action |
+|---|---|
+| `exceeds ... inspection budget` | One message exceeds the entire budget. Reduce its size or raise the budget within available memory. |
+| `waited 30s` or `messages already wait` | Reduce concurrency. The queue holds one waiter per 256 KiB of budget, with a minimum of 16. A full queue refuses new waiters immediately. |
+| `stalled for 30s` or `did not arrive` | Check the sender and network. After the header, a message must make progress every 30 seconds and finish within 30 seconds plus its size at 64 KiB/s. These deadlines apply even without a budget. |
+
+Budget refusals and client send timeouts have the same status and audit behavior as the wire limit. A stalled or late upstream response instead returns `UNAVAILABLE` without a denial or violation. Look for `grpc upstream response stopped`. Client cancellation ends a pending wait without a violation.
 
 ---
 

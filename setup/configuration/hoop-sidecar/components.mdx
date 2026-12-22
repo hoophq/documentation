@@ -67,9 +67,10 @@ The HTTP codec captures **nothing** by default: no bodies, no headers. A lane th
 | Postgres **response** | not available | result columns, row count, masking by re-framing |
 | HTTP request | `ext_authz`: method, path, headers, bounded body | method, path, normalized resource; body and headers only when the lane sets `http.capture_body`; the request body also when the lane holds for approval |
 | HTTP **response** | not available, ext_authz decides before the upstream runs | status; body and headers under the same setting |
+| gRPC messages | Method and metadata matching. Some builds can remove configured fields with the proto scrubber. | [Descriptor-based policy](/setup/configuration/hoop-sidecar/protocols/grpc) on requests and responses, plus response value masking. |
 | Deny UX | RBAC/ext_authz drops the connection or returns a bare 403 | the message an operator wrote |
 
-Envoy is not blind here, and an argument that says otherwise loses a technical review. The Sidecar covers what remains.
+The Sidecar can inspect traffic directly or behind Envoy. When Envoy terminates TLS, keep the plaintext hop to the Sidecar on a [private transport](/setup/configuration/hoop-sidecar/config-file#transport).
 
 ---
 
@@ -387,7 +388,7 @@ flowchart LR
     G[gate.writeAudit] --> AS
 
     subgraph chain["sink chain, built once at startup"]
-      AS[AsyncSink<br/>bounded queue] --> MS[MultiSink<br/>tries every sink]
+      AS[Optional bounded queue] --> MS[MultiSink<br/>tries every sink]
       MS --> J[JSONLSink<br/>stdout or file]
       MS --> MEM[MemorySink<br/>ring buffer]
       MS --> Q[MemoryStore<br/>indexed sessions]
@@ -399,6 +400,8 @@ flowchart LR
 `} />
 
 The JSONL sink goes first, and the multi-sink attempts every sink regardless of what an earlier one returned, so the durable record survives a failure in the in-memory ring or the query store. Both in-memory sinks drop their oldest entry when full and report the drop count, so a reader can tell a partial window from a complete one. The JSONL stream stays the record of truth.
+
+The default write is synchronous. See [Audit](/setup/configuration/hoop-sidecar/config-file#audit) for queue and failure settings. The optional [Control Plane copy](/control-plane/connect-sidecar#session-events) and [OTLP events](/setup/configuration/hoop-sidecar/telemetry#events) use independent delivery queues. A failure to deliver either copy does not deny the statement.
 
 **Source:** [`hoopinspect/audit/`](https://github.com/hoophq/hoop/tree/main/hoopinspect/audit), [`hoopinspect/store/`](https://github.com/hoophq/hoop/tree/main/hoopinspect/store)
 

@@ -29,13 +29,15 @@ On http and grpc, an approval denial carries the approval in structured fields, 
 
 | Field | Value |
 |---|---|
-| `X-Hoop-Denied` | `review`. Any other denial says `policy`. The value keeps its earlier name, because clients already match on it |
+| `X-Hoop-Denied` | `review` for an approval, `limit` for a gRPC inspection limit, `policy` for other denials. Only `review` starts the approval flow. |
 | `X-Hoop-Approval-Id` | The approval id |
 | `X-Hoop-Approval-Status` | The Control Plane status, such as `PENDING` or `REJECTED`. Absent when the Sidecar could not read it |
 | `X-Hoop-Review-Id`, `X-Hoop-Review-Status` | The same values under their earlier names, kept for existing clients |
 | `Retry-After` | `5`, in return mode while the approval request is pending only |
 
 The body stays the text message, so a client that knows nothing about approvals still reads it. kubectl prints it as `Error from server (Forbidden): ...`.
+
+Do not poll for an approval on `RESOURCE_EXHAUSTED` with `x-hoop-denied: limit`. For example, a gRPC message over the 16 MiB inspection limit gets this denial. If the Sidecar has already released the call under [`spend_approval_on: accepted`](/setup/configuration/hoop-sidecar/risk-analysis#spend-an-approval-only-on-an-accepted-answer), the refusal spends the approval.
 
 On postgres, mysql, mssql and mongodb, the approval id is in the error text only:
 
@@ -101,7 +103,7 @@ Other protocols have no path to reserve, so they read the status over [MCP](#the
 
 ## The MCP server
 
-The `mcp` block starts a [Model Context Protocol](https://modelcontextprotocol.io) server with three read-only tools. It serves every listener of the Sidecar, whatever the protocol.
+The top-level `mcp` block starts a [Model Context Protocol](https://modelcontextprotocol.io) server with three read-only tools. It serves every listener of the Sidecar, whatever the protocol. It is separate from a [listener that proxies MCP traffic](/setup/configuration/hoop-sidecar/protocols/mcp).
 
 ```yaml config.yaml
 mcp:
@@ -113,7 +115,7 @@ mcp:
 - A reload does not start, stop or move the server. Restart the Sidecar after you add, remove or change the block.
 - A bind failure stops the Sidecar, as a listener's bind failure does.
 
-Add the block to the Sidecar's config file, beside `listeners`, then restart the Sidecar. On a Sidecar connected to a Control Plane, the file applies on the first import, or when the Sidecar [runs from its config file](/control-plane/connect-sidecar#upgrading).
+Add `mcp` beside `listeners` in the configuration the Sidecar runs, then restart it. For a managed Sidecar, edit the document on the Control Plane. The local file applies on first import or when the Sidecar [runs from its config file](/control-plane/connect-sidecar#upgrading).
 
 <Warning>
 The MCP endpoint has no authentication, the same as the listener ports. A caller reads every approval request of this Sidecar: its id, status, listener name and approval rule, never the statement. Bind it where only the agent reaches it: loopback when the agent runs on the same host, a ClusterIP Service on Kubernetes, never a public load balancer. The server refuses cross-origin browser requests, so a web page cannot use it from a visitor's browser.

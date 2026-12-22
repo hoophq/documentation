@@ -33,6 +33,10 @@ The codec handles two wire details that show up in production:
 - **Document sequences**, the bulk half of `insert`, `update` and `delete`, are restored into the rendered command, so a policy sees the documents as well as the command header. The codec refuses a sequence that duplicates a command field as stream-unsafe, so two copies of one field cannot disagree about what was evaluated.
 - **Exhaust streams**, the `moreToCome` reply chains MongoDB 7 uses for the streaming hello on a driver's monitoring socket, are followed reply by reply, so heartbeats survive the relay.
 
+Each connection supports up to **1,024 outstanding requests** and **32 MiB of retained command metadata**. Exceeding either limit closes the session. Reduce per-connection pipelining if this happens. A streaming hello uses one slot for its entire lifetime. Reusing a request ID that conflicts with an active stream is refused.
+
+SCRAM and heartbeat commands do not appear as statements in the audit trail.
+
 ### Classification
 
 `operation` rules match the command's most consequential effect:
@@ -48,9 +52,13 @@ The codec handles two wire details that show up in production:
 
 Effects accumulate: an `aggregate` whose pipeline ends in `$out` or `$merge` classifies as a write to the target collection rather than a read, and `bulkWrite` contributes one effect per namespace it touches. The `$db` field fills the statement's `Database`, and collection names fill its relations, so `table` rules work against collections.
 
+`explain` is checked against the command it wraps. `applyOps` is checked against each embedded mutation, so a `delete` or `drop` rule still applies.
+
 ### What it refuses
 
 The codec refuses compression (`OP_COMPRESSED`) and the removed legacy write opcodes fail-closed: forwarding either would let commands run outside policy and masking. Drivers leave compression off unless the connection string asks for it, and the refusal names the fix: drop `compressors=` from the client's connection string.
+
+Unknown `OP_MSG` flags are also refused. For replica sets, use `directConnection=true` or route every advertised member address through the Sidecar. Otherwise topology discovery can bypass inspection.
 
 ---
 

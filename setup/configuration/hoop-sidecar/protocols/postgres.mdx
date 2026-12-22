@@ -134,7 +134,7 @@ listeners:
 | `parameter` | A `StartupMessage` parameter, matched exactly. Exclusive with `option`. Parameters are recorded only when a list names them. |
 | `as` | The metadata key. Absent, it is `postgres.option.<name>` (the key the default writes, so narrowing a lane keeps your dashboards) or `postgres.parameter.<parameter>`. Keys must be unique on the lane. |
 
-A source the client did not send records no key. A value longer than 256 bytes is cut at a character boundary.
+The entire `StartupMessage` is limited to 10,000 bytes. A source the client did not send records no key. A value longer than 256 bytes is cut at a character boundary.
 
 <Warning>
 These values are the client's claim. PostgreSQL authenticates the user, not the options beside it, so use a recorded value to trace a session, never to decide who it is. For that reason startup refuses an `as` that names a key the Sidecar writes into `input.context` itself (`principal`, `subject`, `session_id` and the rest), and the default keeps every client-chosen name under `postgres.option.`.
@@ -160,6 +160,8 @@ mask:
 ```
 
 Column rules match the names in the result set's `RowDescription`, and wherever the protocol names its values they beat detection.
+
+For response policy, the Sidecar counts all rows but stops decoding column values after 1,000 rows per result set. Treat a `Truncated` result as inconclusive, not proof that a value is absent.
 
 ---
 

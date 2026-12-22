@@ -5,7 +5,7 @@ description: "Metrics, traces and audit events over OTLP: what each lane judged,
 
 A `telemetry` block makes the Sidecar push OpenTelemetry signals to a collector you run. One Grafana, Honeycomb or Datadog then shows every Sidecar: statements per lane and verdict, denials by source, and a statement's latency split into the Sidecar's own policy cost, the AI analyzer, a human approval hold, and the upstream itself.
 
-Nothing is built when the block is absent. The data path has no telemetry code in it until you add one.
+Omit `telemetry` to disable OTLP. [Usage analytics](#usage-analytics) and [session events sent to the Control Plane](/control-plane/connect-sidecar#session-events) have separate switches.
 
 ```yaml config.yaml
 telemetry:
@@ -106,7 +106,7 @@ Principal, session id, tables and statement text are **never** on a metric: they
 | `hoop.sidecar.analyzer.request.duration` | histogram, seconds | `hoop.analyzer`, `hoop.provider`, `hoop.model`, `hoop.analyzer.kind` (`classify`, `decide`), `hoop.outcome` |
 | `hoop.sidecar.analyzer.retries` | counter | `hoop.analyzer`, `hoop.provider`, `hoop.model`, `hoop.analyzer.kind` |
 | `hoop.sidecar.analyzer.statements` | counter | `hoop.analyzer`, `hoop.status`, `hoop.risk_level`, `hoop.action` |
-| `hoop.sidecar.session_events.sent`, `.dropped` | counter | the Control Plane copy's counters; zero without one |
+| `hoop.sidecar.session_events.sent`, `.dropped` | counter | Events sent to the [Control Plane](/control-plane/connect-sidecar#session-events) or dropped locally. Zero when the copy is off. |
 | `hoop.sidecar.config.generation` | gauge | reloads applied since start |
 | `hoop.sidecar.control_plane.handshakes` | counter | `hoop.handshake.kind` (`boot`, `heartbeat`), `hoop.outcome`. See [Control Plane handshakes](#control-plane-handshakes) |
 
@@ -306,6 +306,40 @@ service:
     traces:  {receivers: [otlp], exporters: [...]}       # Tempo, Jaeger, a vendor
     logs:    {receivers: [otlp], exporters: [...]}       # Loki, a vendor
 ```
+
+---
+
+## Usage analytics
+
+Release builds send usage counts to Segment over HTTPS (`api.segment.io`). To turn this off, set `HOOP_SIDECAR_ANALYTICS=off` in the Sidecar's environment and restart it. Check the startup log: `usage analytics enabled` means the process will send events. Builds without a Segment write key send nothing.
+
+Analytics excludes statement text, caller identities, rule names and patterns, prompts, tokens, and listener and upstream addresses. It does not export the audit trail.
+
+| Event | When | Data |
+|---|---|---|
+| `hoop-sidecar-first-run` | The built-in getting-started page closes | Port, whether the default port was busy, uptime and page views |
+| `hoop-sidecar-started` | The listeners are ready to start | Configuration source and format, license state and type, listener counts by protocol and enabled features, rule and detector counts, audit destinations |
+| `hoop-sidecar-config-applied` | A file or Control Plane edit is processed | Generation, outcome (`applied`, `restart-required`, `refused`), changed sections and counts of listeners updated, unchanged, added or removed |
+| `hoop-sidecar-usage` | Every 15 minutes and at shutdown | Counts by protocol for connections, statements, denials by source, masking, analyzer calls, failures, rate limits and audit write errors |
+| `hoop-sidecar-stopped` | The process exits | Reason (`signal`, `listener-failed`, `license-expired`), failure class and uptime |
+| `hoop-sidecar-license-expired` | The license expires and the configuration exceeds the free limits | Rule totals, term length and warning count |
+
+Each event includes the version, entry point (`hoop`, `hoop-inspect` or `embedded`), operating system, architecture, runtime environment and whether a Control Plane is connected. Two hashed identifiers distinguish an installation from the machine that runs it:
+
+- `sidecar-id` uses `HOOP_SIDECAR_ID` first, then the Control Plane token or, for a service account, the Control Plane URL, issuer and subject. Without those, it uses the hostname and config path.
+- `host-id` uses `HOOP_HOST_ID` if set, otherwise the machine ID and hostname. The original values never leave the process in analytics.
+
+On a VM or bare metal, leave both unset. For a standalone container, set `HOOP_SIDECAR_ID` or give Docker a stable `--hostname` so a replacement container keeps the same installation ID. On Kubernetes, set `HOOP_SIDECAR_ID` for an unconnected deployment and use the downward API to set `HOOP_HOST_ID` from `spec.nodeName` to group pods by node.
+
+Hoop deployment templates set `HOOP_SIDECAR_INSTALL_SOURCE`. The `install-source` property is omitted when unset. Only `managed-agents-http`, `managed-agents-kubernetes`, `openai-agents-http`, `openai-agents-kubernetes`, `agentcore-http`, `agentcore-kubernetes` and `agentcore-postgres` are reported by name. Other values are reported as `other`.
+
+---
+
+## Identify outbound requests
+
+Filter provider logs on the `hoop-sidecar/` User-Agent prefix. For example, `hoop-sidecar/1.212.0 (analyzer/vertex; linux/amd64; go1.26.0)` identifies a Vertex analyzer request. The release matches `hoop version`, or `unknown` for a build without a version.
+
+The component is `analyzer/<provider>`, `descriptors` (Cloud Storage), `identity/google` (token verification), `controlplane`, `policy/opa` or `credential/gcp` (metadata server). Vertex and Cloud Storage token requests use the same identifier as their provider. In Google Cloud logs, look for `httpRequest.userAgent` or the audit field `requestMetadata.callerSuppliedUserAgent`.
 
 ---
 

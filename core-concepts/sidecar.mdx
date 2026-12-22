@@ -70,17 +70,24 @@ The two features — [Guardrails](/features/guardrails) and [Data Masking](/feat
 
 ## What it can read
 
-The Sidecar picks a codec per listener, and the codec decides how much of the traffic is legible.
+Choose the listener protocol for the traffic the client sends. The guides below list supported clients, TLS options and limits.
 
 | Protocol | On the request | On the response |
 |---|---|---|
-| `postgres` | full statement text, its worst effect, every effect, and each relation as a read or a write | result columns, row count, masking by re-framing |
-| `clickhouse` | native Query text, query id, operation and tables | typed result columns, row count, bounded LZ4 decoding and masking by block re-framing |
-| `mssql` | SQLBatch, every RPC call (`sp_executesql` unwrapped, prepared handles resolved, other procedures as `EXEC <name>`), a readable login | result columns and OUTPUT parameters, masking by re-framing the TDS token stream |
-| `mongodb` | every `OP_MSG` command as Extended JSON, its operation and collections | result documents, masking by BSON field name and re-framing |
-| `http` | method, path, normalized resource; body and headers only when the listener opts in with `http.capture_body`; the request body also when the listener holds for approval, or on the routes of an `http.sql` block | status; body and headers under the same setting |
+| [Postgres](/setup/configuration/hoop-sidecar/protocols/postgres) | SQL, effects and relations read or written | result columns, row count and masked values |
+| [MySQL](/setup/configuration/hoop-sidecar/protocols/mysql) | queries, prepared statements and cursor operations | text and binary rows |
+| [SQL Server](/setup/configuration/hoop-sidecar/protocols/mssql) | SQL batches, RPC calls, prepared statements and readable logins | result columns and output parameters |
+| [Oracle](/setup/configuration/hoop-sidecar/protocols/oracle) | SQL calls and cursor re-execution over plaintext Oracle Net | character values in supported result sets |
+| [MongoDB](/setup/configuration/hoop-sidecar/protocols/mongodb) | commands, operations and collections | document fields and cursor batches |
+| [ClickHouse](/setup/configuration/hoop-sidecar/protocols/clickhouse) | native queries, query IDs, operations and tables | typed result columns |
+| [HTTP](/setup/configuration/hoop-sidecar/protocols/http) | method, path, normalized resource, selected headers and optional body | status, selected headers and body |
+| [gRPC](/setup/configuration/hoop-sidecar/protocols/grpc) | methods, request metadata and optionally decoded messages | trailers and supported message fields |
+| [Spanner](/setup/configuration/hoop-sidecar/protocols/spanner) | gRPC calls plus SQL in supported query and DDL methods | gRPC responses |
+| [SSH](/setup/configuration/hoop-sidecar/protocols/ssh) | commands, environment variable names and file operations | output can be masked, not replayed |
+| [MCP](/setup/configuration/hoop-sidecar/protocols/mcp) | tool calls, resource reads and prompt requests | catalog entries and maskable result strings |
+| [Citrix ICA](/setup/configuration/hoop-sidecar/protocols/ica) | no statements | screen updates, with sensitive pixels masked in inspected mode |
 
-The HTTP codec captures **nothing** by default: no bodies, no headers. A listener that holds for approval, or reads SQL with `http.sql`, captures request bodies. Everything captured reaches the guardrails engine, the audit trail and, where an analyzer is configured, a third party, so each listener opts in explicitly.
+HTTP bodies and headers are off by default. `http.headers` selects individual headers. `http.capture_body` enables body capture. Approvals and `http.sql` can also require request bodies. Check what reaches the audit trail and the [analyzer](/setup/configuration/hoop-sidecar/risk-analysis#what-the-http-lane-shows-the-model) before enabling capture.
 
 ---
 
@@ -135,7 +142,7 @@ Nothing above the transport changes between these. Guardrails, masking and audit
 
 ## Denials the user can read
 
-When a rule denies a statement, the Sidecar writes the refusal in the protocol's own frame, always to the client, carrying the message the operator wrote in the config file:
+When the protocol supports a native error, the Sidecar can send the configured denial message to the client. Examples:
 
 | Protocol | Frame |
 |---|---|
@@ -150,7 +157,7 @@ A developer reads the reason in `psql` instead of watching a connection drop.
 
 ## Audit
 
-Every session is recorded whether or not it issues a statement, so a client that connects and disappears still leaves a trace. Events are JSON lines written to stdout or a file, and the write happens **before** the forward: a crash between the two cannot lose the record of the statement that caused it.
+The Sidecar records session and statement events as JSON lines on stdout or in a file. By default it writes the audit record before forwarding and denies the statement if that write fails. See [Audit settings](/setup/configuration/hoop-sidecar/config-file#audit) before enabling asynchronous writes or changing the failure policy.
 
 ### The six event kinds
 
@@ -179,12 +186,12 @@ admin:
 
 | Listener | Endpoint | Returns |
 |---|---|---|
-| `admin.listen` | `GET /healthz` | `ok`, while the process runs. That includes the time the Sidecar waits for its Control Plane at boot. What a container healthcheck polls. |
+| `admin.listen` | `GET /healthz` | `200 ok` while the process runs, once this port has opened. On a connected Sidecar it opens **after** the initial handshake. |
 | `admin.listen` | `GET /readyz` | `200` when a configuration is loaded and every listener serves, else `503`, with the status as JSON (below). With `admin.ica_readiness_json`, the ICA attestation instead: `status`, `inspection_enabled`, `graphics_bypassed`, `protocol_validation_enabled`. |
 | `admin.listen` | `POST /v1/drain` | Drains the ICA lanes. Needs their deployment token. |
-| `admin.api_listen` | `GET /stats` | Live counters, plus one line per listener with the address it really bound — a path means unix, a `host:port` means TCP. With a `telemetry` block, how many audit events the exporter sent and dropped. |
+| `admin.api_listen` | `GET /stats` | Bound listener addresses, live counters and drops from [session events](/control-plane/connect-sidecar#session-events) or the [OTLP queue](/setup/configuration/hoop-sidecar/telemetry#events). A path means Unix, a `host:port` means TCP. |
 | `admin.api_listen` | `GET /metrics` | Prometheus [metrics](/setup/configuration/hoop-sidecar/risk-analysis#metrics). To push them over OTLP instead, see [OpenTelemetry](/setup/configuration/hoop-sidecar/telemetry). |
-| `admin.api_listen` | `GET /config` | The **resolved** config: each listener's guardrails after inheritance, its OPA endpoint, and the analyzer settings with the credential omitted. |
+| `admin.api_listen` | `GET /config` | Resolved rule names after inheritance, not expressions, plus OPA and analyzer settings, license status and rule limits. Omits the analyzer credential and license signature. |
 | `admin.api_listen` | `GET /events` | The last N events from an in-memory ring buffer. |
 | `admin.api_listen` | `GET /api/sessions` | One row per session: principal, connection, statement / denial / mask counts, and a verdict. |
 | `admin.api_listen` | `GET /api/events` | Individual events, filterable. |
@@ -195,6 +202,8 @@ On `admin.listen`, the read routes answer `404` with `moved: this route is serve
 Releases up to 1.306 served the read routes on `admin.listen`. After the upgrade, a scraper or script that reads them needs `api_listen` set and its URL moved to that port. The Control Plane does not send `api_listen` to an older Sidecar, because that Sidecar refuses a config with a key it does not know.
 
 To probe a port other than `admin.listen`, set the environment variable `HOOP_SIDECAR_HEALTH_LISTEN` to a `host:port`. It binds one more listener with `/healthz` and `/readyz` only. It binds when the process starts, before the configuration is known, so it answers while the Sidecar waits for its Control Plane: `/healthz` `200`, `/readyz` `503` with `waiting_for_control_plane`. `admin.listen` comes from the configuration, so it binds only after the first handshake. When this listener cannot bind, or stops serving, the Sidecar stops.
+
+Use a separate port for `HOOP_SIDECAR_HEALTH_LISTEN`. Neither `--validate` nor gRPC discovery opens it. When probing `admin.listen` instead, allow for the [five-minute handshake retry](/control-plane/connect-sidecar#the-handshake) in your startup probe.
 
 ### The `/readyz` body
 
@@ -241,7 +250,7 @@ Both in-memory views are off by default, and each has its own budget: `audit.mem
 The read routes on `admin.api_listen` have no authentication and no CORS of their own, and they serve every statement every user ran. They are off by default. When you turn them on, keep `api_listen` on loopback, or put it behind whatever already gates access to your audit trail. Never expose it on a data port.
 </Warning>
 
-Where those events go on the way out — the bounded async queue, the file, and the two in-memory sinks — is in [Architecture](/setup/configuration/hoop-sidecar/components#audit-six-kinds-one-write-path-three-sinks). To watch the Sidecar from Grafana, Honeycomb or Datadog — statements per lane, denials, and where each statement's time goes — see [OpenTelemetry](/setup/configuration/hoop-sidecar/telemetry).
+See [Where the events go](/setup/configuration/hoop-sidecar/components#where-the-events-go) for the local sinks. [Control Plane session events](/control-plane/connect-sidecar#session-events) and [OpenTelemetry](/setup/configuration/hoop-sidecar/telemetry) are optional copies. [Usage analytics](/setup/configuration/hoop-sidecar/telemetry#usage-analytics) reports counts, not the audit trail.
 
 ---
 
@@ -249,13 +258,13 @@ Where those events go on the way out — the bounded async queue, the file, and 
 
 <EnterpriseLimit />
 
-Running many Sidecars, shipping shared rule sets to all of them, and seeing them in one place is what the [Control Plane](/core-concepts/control-plane) adds.
+See [Licensing](/setup/configuration/hoop-sidecar/config-file#licensing) for how rules count, where to install the license and how to renew it without a restart.
 
 ---
 
 ## Limits, and when to use the gateway
 
-Read the limits that change a design (pattern-based PII detection, no transaction context, no end-to-end client TLS, no `ssh` replay, remote MCP servers only, no upstream credential held by the Sidecar) in [Sidecar or Gateway](/introduction/sidecar-or-gateway). The same page lists the cases where the gateway is the fallback.
+The Sidecar forwards client credentials by default. For supported protocols, [Credential Injection](/setup/configuration/hoop-sidecar/credential-injection) lets it log in upstream instead. See [Sidecar or Gateway](/introduction/sidecar-or-gateway) for other limits and when to use the gateway.
 
 ---
 

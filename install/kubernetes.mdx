@@ -249,7 +249,7 @@ existingConfigMap: my-sidecar-config
 The name is used verbatim, never rewritten with the release prefix. `config` and `existingConfigMap` are mutually exclusive; setting both is refused.
 
 <Note>
-**Rule and listener edits apply without a rollout.** The Sidecar watches its configuration file (a stat every ten seconds), and the kubelet updates a mounted ConfigMap in place on its sync period, so a change to guardrails, masking, `pii`, OPA, a listener's `analyzer` block or the `license` key reaches the running pods on its own. The log says `config file configuration applied`; open connections keep the rules they started with, new ones get the new rules. A listener you add starts in place and a listener you delete stops, logged as `listener started` and `listener stopped`; the other listeners keep their connections. A port the new listener uses must also be in the Service, which is a manifest change and rolls nothing. This needs the ConfigMap mounted as a volume, which is what the chart does; the kubelet does not update a `subPath` mount.
+**Standalone Sidecars can reload rules and listeners without a rollout.** The kubelet updates a mounted ConfigMap on its sync interval, typically about a minute. The Sidecar checks the file every ten seconds. Mount the ConfigMap as a volume, as the chart does, not through `subPath`. See [which edits apply in place](/setup/configuration/hoop-sidecar/config-file#editing-the-file-of-a-running-process). Add any new port to the Service separately.
 </Note>
 
 <Warning>
@@ -487,7 +487,7 @@ Port 19000 serves only the probes and the token-gated ICA `POST /v1/drain`:
 
 | Endpoint | Shows |
 |---|---|
-| `/healthz` | `ok`, also while the Sidecar waits for its Control Plane |
+| `/healthz` | `200 ok` after this port opens. For probes during the initial handshake, set [HOOP_SIDECAR_HEALTH_LISTEN](/core-concepts/sidecar#the-admin-api) to a separate address and probe that port. |
 | `/readyz` | `200` when a configuration is loaded and every listener serves, else `503`. The JSON body names what is not ready; see [The `/readyz` body](/core-concepts/sidecar#the-readyz-body) |
 
 The kubelet never shows a probe's body. Read it through a port-forward, which stays in the foreground, so run the two commands in two terminals. The Deployment is `<release>-hoopsidecar`, or `<release>` when the release name already contains `hoopsidecar`:
@@ -594,7 +594,7 @@ These are the conventional port numbers, and what the examples in these docs bin
 
 ### Control Plane
 
-To take the running configuration from a Control Plane, set the URL and the token from the Sidecar's registration and leave `config` unset.
+If the Control Plane already manages this Sidecar's configuration, set the URL and token from its registration and leave `config` and `existingConfigMap` unset.
 
 ```yaml
 controlPlane:
@@ -604,7 +604,7 @@ probe:
   port: 19000
 ```
 
-The two sources never merge. A plane-connected Sidecar serves what the plane sent, and listeners left in a local file are ignored out loud once the plane holds a configuration of its own. A plane holding none is seeded with your file's document on the first handshake, which is how an existing standalone deployment connects: add the URL and the token, change nothing else.
+To connect an existing deployment, keep its `config` or `existingConfigMap` and add the URL and credential. A new Sidecar reports the file and keeps running from disk. Select [Manage in Hoop](/control-plane/connect-sidecar#configuration-ownership) to use the last report as the centrally managed configuration. The two sources never merge.
 
 <Warning>
 Passing the token with `--set` writes it into the Helm release and your shell history. Put it in a Secret referenced by the pod instead, and keep it out of `values.yaml` committed to a repository.
@@ -631,11 +631,16 @@ With `identity: kubernetes` the chart mounts a projected token whose audience is
 
 ### License
 
-Without a license, guardrails and masking are capped at one rule each. The value is a path or the document itself — a value starting with `{` is read as the license — so a mounted Secret and a Helm value are the same field.
+When connected, install the [organization license](/control-plane/connect-sidecar#the-license) in the Control Plane. It overrides local licenses, even when the Sidecar runs from disk. Without a license the Sidecar allows one guardrail and one masking rule per process.
+
+For a standalone Sidecar, `license` sets `HOOP_LICENSE` to a path or an inline document. To [renew without a restart](/setup/configuration/hoop-sidecar/config-file#changing-the-license-of-a-running-process), mount a Secret as a directory and point `license` at its file. Do not mount it over the config directory or use `subPath`.
 
 <CodeGroup>
 ```yaml Mounted file
-license: /etc/hoop-inspect/license.json
+license: /etc/hoop-license/license.json
+
+podSecurityContext:
+  fsGroup: 10001    # let the non-root Sidecar read the mounted Secret
 
 extraVolumes:
   - name: license
@@ -644,7 +649,7 @@ extraVolumes:
       defaultMode: 0400
 extraVolumeMounts:
   - name: license
-    mountPath: /etc/hoop-inspect
+    mountPath: /etc/hoop-license
     readOnly: true
 ```
 
@@ -660,9 +665,25 @@ license: valid. enterprise "Acme Corp", expires 2027-01-30, features: all (from 
 license: missing, running the free tier. Add one with the license flag, ...
 ```
 
+### Usage analytics
+
+To disable [usage analytics](/setup/configuration/hoop-sidecar/telemetry#usage-analytics) for a Helm release, set:
+
+```yaml values.yaml
+analytics:
+  enabled: false
+```
+
+| Helm value | Default | Container variable |
+|---|---|---|
+| `analytics.enabled` | `true` | `false` sets `HOOP_SIDECAR_ANALYTICS=off` |
+| `analytics.sidecarId` | Release's full name | `HOOP_SIDECAR_ID` |
+| `analytics.hostId` | `spec.nodeName` from the downward API | `HOOP_HOST_ID` |
+| `analytics.installSource` | Empty | `HOOP_SIDECAR_INSTALL_SOURCE`, set by Hoop templates |
+
 ### Extra Environment Variables
 
-The chart sets the variables the Sidecar reads: `HOOP_SIDECAR_CONFIG`, `HOOP_LICENSE`, `HOOP_CONTROL_PLANE_URL`, `HOOP_SIDECAR_TOKEN`, `HOOP_SIDECAR_IDENTITY_TYPE`, `HOOP_SIDECAR_IDENTITY_TOKEN_FILE` and `HOOP_SIDECAR_IDENTITY_AUDIENCE`. Anything else a configuration references — an analyzer provider's API key, for instance — goes in `extraSecret`, which becomes a second Secret attached with `envFrom`.
+Use `extraSecret` for variables that a configuration references, such as an analyzer provider's API key. The chart attaches this second Secret with `envFrom`.
 
 ```yaml
 extraSecret:
@@ -870,9 +891,9 @@ There is no startable default. Rather than ship a Deployment that crash-loops, t
 |---|---|
 | No `config`, `existingConfigMap` or `controlPlane.url` | A configuration naming no listeners does not start |
 | Both `config` and `existingConfigMap` | The chart would render a ConfigMap it then does not mount |
-| `controlPlane.url` with no token | The handshake is refused without it |
-| `controlPlane.token` with no URL | A token that does nothing surprises you the day you rely on it |
-| `config.admin.listen` missing or not on 19000 | The probes would poll a closed port |
+| `controlPlane.url` with no `controlPlane.token`, `controlPlane.identity` or `existingSecret` | Supply a service account or a token, directly or via `HOOP_SIDECAR_TOKEN` in the Secret. |
+| `controlPlane.token` and `controlPlane.identity` together, or either without a URL | Use one credential with an explicit URL. |
+| `config.admin.listen` missing or not on 19000 with the default probe settings | The probes would poll a closed port. |
 | A `credentials.secretMounts` entry missing `name`, `secretName` or `mountPath`, or reusing a `name` | The mount would be incomplete, or two volumes would share one name |
 | `spiffe.socketHostPath` without `spiffe.enabled` | The path would mount nothing |
 

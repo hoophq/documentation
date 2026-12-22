@@ -76,7 +76,7 @@ docker run --rm \
 ```
 
 <Note>
-Set `HOOP_SIDECAR_CONFIG` to an **empty** string to run against a Control Plane. A path naming a file that does not exist is an error, not a reason to fall through to the handshake. The [Helm chart](/install/kubernetes#control-plane) does this for you.
+If the Control Plane already manages the configuration, omit the mount and set `HOOP_SIDECAR_CONFIG` to an **empty** string. Otherwise, keep the file mounted. A missing file at a configured path stops startup. See [Configuration ownership](/control-plane/connect-sidecar#configuration-ownership).
 </Note>
 
 ### Running it with Docker Compose
@@ -99,13 +99,17 @@ If the lane talks to Envoy over a unix socket rather than a published port, both
 
 ### Environment
 
-The relay reads these variables, and the Helm chart sets all of them:
+Set these variables on the Sidecar container:
 
 | Variable | Holds |
 |---|---|
-| `HOOP_SIDECAR_CONFIG` | Path to the config document |
+| `HOOP_SIDECAR_CONFIG` | Path to the config document. If unset or empty, the CLI still checks the older `HOOP_INSPECT_CONFIG`. |
+| `HOOP_SIDECAR_STATE_DIR` | Directory for saved logins. Use a persistent, writable volume for [headless approval](/control-plane/connect-sidecar#connect-with-approval-no-token). |
+| `HOOP_SIDECAR_HEALTH_LISTEN` | Additional probe-only `host:port` that opens before the first handshake. See [The admin API](/core-concepts/sidecar#the-admin-api). |
+| `HOOP_SIDECAR_ANALYTICS` | Set to `off` to disable [usage analytics](/setup/configuration/hoop-sidecar/telemetry#usage-analytics). |
+| `HOOP_SIDECAR_ID`, `HOOP_HOST_ID` | Stable installation and host identifiers for usage analytics. Both are hashed. |
 | `HOOP_LICENSE` | The license document, or a path to one |
-| `HOOP_CONTROL_PLANE_URL` | The Control Plane to take configuration from |
+| `HOOP_CONTROL_PLANE_URL` | Control Plane address. Overrides `control_plane_url` in the file. |
 | `HOOP_SIDECAR_TOKEN` | The token from the Sidecar's registration |
 | `HOOP_SIDECAR_IDENTITY_TYPE` | `kubernetes` or `gcp` to authenticate with a service account instead of a token. See [Service Accounts](/setup/configuration/hoop-sidecar/service-accounts) |
 | `HOOP_SIDECAR_IDENTITY_TOKEN_FILE` | `kubernetes` only: the projected token's path. Default `/var/run/hoop-sidecar/token` |

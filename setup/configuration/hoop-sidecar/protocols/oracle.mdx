@@ -1,0 +1,71 @@
+---
+title: "Oracle"
+description: "Inspect Oracle SQL, mask character results and troubleshoot refused logins and calls."
+---
+
+The Sidecar inspects plaintext Oracle Net (TNS/TTC) over TCP from thin and OCI clients. It checks SQL on each call, including cursor re-execution.
+
+<Warning>
+The Sidecar cannot inspect TCPS or Oracle native encryption or integrity (ANO). Use this listener only where plaintext is permitted on both legs. Restrict access to the database so clients cannot bypass the listener.
+</Warning>
+
+## Connect a client
+
+Supported servers are Oracle Database 23ai Free and 21c XE. Supported clients include go-ora, python-oracledb in thin mode, and SQL\*Plus 21 and 23. Do not assume Oracle 19c compatibility.
+
+```yaml config.yaml
+listeners:
+  - name: appdb
+    protocol: oracle
+    listen: 127.0.0.1:11521
+    upstream: oracle.internal:1521
+    guardrails:
+      mode: enforce
+      rules:
+        - name: no-delete
+          type: operation
+          operations: [delete]
+          message: deletes are not permitted on appdb
+    mask:
+      rules:
+        - {name: email-column, columns: [email], strategy: redact}
+```
+
+Keep the database service name and credentials. Change the client's host and port to the listener. For example, with the `FREEPDB1` service:
+
+```sh
+hoop start sidecar --config config.yaml --validate
+hoop start sidecar --config config.yaml
+```
+
+From another terminal, run `sqlplus appuser@//127.0.0.1:11521/FREEPDB1`. Enter the password at the prompt, then check that the result hides the synthetic address:
+
+```sql
+SELECT 'test@example.com' AS email FROM dual;
+```
+
+## SQL and login rules
+
+Oracle accepts one statement per call. Two separate statements sent in one call fail with `ORA-00933` and neither runs. The Sidecar evaluates a PL/SQL block as one statement, including its internal semicolons.
+
+| SQL | What policy sees |
+|---|---|
+| `BEGIN DELETE FROM t; END;` | `unknown` with a `delete` effect. The example rule denies it. |
+| `DECLARE` or `BEGIN` blocks, including labeled blocks, and queries with `WITH FUNCTION` or `WITH PROCEDURE` | `unknown` plus any DML effects the Sidecar detects. |
+| `CREATE` of a stored unit | `create`. Oracle compiles the body rather than running it. |
+
+If a login fails before the first query, check the audit trail for startup SQL. A rule denying `ALTER SESSION` can block client settings sent in `AUTH_ALTER_SESSION`. SQL\*Plus 21 also calls `DBMS_APPLICATION_INFO.SET_MODULE` in a PL/SQL block at login, so denying `unknown` blocks that client.
+
+## Masking and refusals
+
+Masking covers `VARCHAR`, `CHAR` and national character values in verified result sets. With masking enabled, the Sidecar refuses an unrecognized result layout or an OCI table row image containing a non-null, unselected column. A column rule cannot identify that value.
+
+OCI supports queries, DML, `MERGE`, DDL, PL/SQL and `CALL`, with these limits:
+
+- Use one iteration per DML call. Array DML with multiple iterations is refused.
+- Use at most one bind in PL/SQL and none in DDL. With masking enabled, PL/SQL output binds such as `EXEC :v := ...` are refused.
+- OCI sessions negotiating a TTC field version below 27 are refused except for version 16. Negotiation messages must end their packet.
+
+The Sidecar closes the stream above **1,024 open cursors**, **16 MiB of retained SQL and column metadata**, or **65,536 character cells per result**. Close unused cursors and split large results into smaller queries.
+
+A policy denial sends a native Oracle error when the negotiated layout supports one, then closes the session. Unsupported calls fail closed and may disconnect without an Oracle error. Check the audit trail before treating a disconnect as a network failure.

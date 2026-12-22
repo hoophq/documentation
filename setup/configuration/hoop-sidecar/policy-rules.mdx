@@ -48,7 +48,7 @@ Deferring moves the DETERMINATION and leaves the matching where it is. The local
 | `mcp_resource` | the URI a `resources/read` names; the lane also hides it from `resources/list` | MCP |
 | `mcp_prompt` | the prompt a `prompts/get` names; the lane also hides it from `prompts/list` | MCP |
 
-Every rule also takes `name` and `message`. `message` reaches the user in the protocol's own error frame, so write one: the fallback names the rule and the operation and nothing else.
+Every rule takes `name` and `message`. `message` reaches the user in the protocol's own error frame. The fallback names the rule and operation. For `unknown`, it also includes the scanner's reason or the decode error when available.
 
 A rule type that reads a field the lane's protocol never produces is **refused at startup**, not skipped at evaluation. The two failures reach different people: a load refusal reaches the operator who wrote the rule, and a silent skip reaches nobody at all.
 
@@ -80,12 +80,14 @@ Reach for it first. It costs nothing, it survives every outage, and it reads the
 | `EXPLAIN DELETE FROM customers` | `select` (it plans, it does not execute) |
 | `EXPLAIN ANALYZE DELETE FROM customers` | `delete` (it executes) |
 
-`Statement.Effects` carries the full set when a rule needs to tell them apart, and it reaches Rego as `input.effects`.
+Rego reads the full set of effects in `input.effects`. If the operation is `unknown`, a local rule also matches the effects the scanner identified. For example, `operations: [delete]` denies `BEGIN DELETE FROM t; END;` even though the scanner cannot classify the entire block. The `operations` scope on other rule types also checks these effects.
+
+An `operation` rule naming `unknown` matches client statements only. It does not deny a response just because the response has no verb.
 
 On an SSH lane the rule reads exactly the same way — `operations: [sftp_write, sftp_remove]` is how a file-transfer connection is made read-only, and it cannot be evaded by how a path is spelled.
 
 <Warning>
-`CALL` and `EXECUTE` now report `unknown`, so a rule written as `operations: [call]` **stops matching**. Both hide their body from any parser, and reporting a verb for a statement nobody can read is the fail-open this design removes. `call` survives in `input.effects`, which is where a Rego policy still sees it; a rule wanting both writes `operations: [call, unknown]`. Read [Fail closed on what the scanner could not read](#fail-closed-on-what-the-scanner-could-not-read).
+`CALL` and `EXECUTE` report `unknown` because their bodies are not in the statement. A rule naming `call` matches when the scanner reports that effect. Include `unknown` to cover calls where the scanner cannot identify the effect. To deny specific procedures, use a [`procedure` rule](#procedure).
 </Warning>
 
 #### Reference
@@ -106,7 +108,7 @@ Every value `operations` accepts, across every protocol. The field narrows any r
 | `truncate` | SQL | the statement text | |
 | `grant` | SQL | the statement text | |
 | `revoke` | SQL | the statement text | |
-| `call` | SQL | the statement text | **reports `unknown`**, because its body is in the catalog. A rule wanting both writes `operations: [call, unknown]`; a rule wanting one procedure by name is a [`procedure`](#procedure) rule. See [Fail closed](#fail-closed-on-what-the-scanner-could-not-read) |
+| `call` | SQL | the statement text | The operation is `unknown`. `call` can still appear in `input.effects`. See [Fail closed](#fail-closed-on-what-the-scanner-could-not-read). |
 | `show` | SQL | the statement text | |
 | `set` | SQL | the statement text | |
 | `begin` | SQL | the statement text | |
@@ -208,16 +210,16 @@ RE2, compiled at startup, so a bad pattern names the lane and the rule and stops
   message: do not put a national ID in a query
 ```
 
-The guardrail half of PII detection, and it runs on the REQUEST. Masking rewrites a response, and a taxpayer ID in a `WHERE` clause has already landed in the database's own query log, its slow-query log and its `EXPLAIN` output.
+Use this rule to refuse a request before a taxpayer ID in a `WHERE` clause reaches the database's own logs. [Data Masking](/features/data-masking) rewrites responses only and cannot undo that disclosure.
 
-The rule needs no top-level declaration: omit `pii` and every supported entity is enabled. Set `pii.entities` to narrow the engine, and it becomes exhaustive — a rule naming a type outside that list is refused at startup, because it would load, evaluate and match nothing.
+The rule uses the same detector as masking. Omit `pii` to enable all built-in types. `pii.entities` selects types and `pii.ignored` removes them. The Sidecar refuses a rule that requires a disabled type. [Names, places and organizations](/features/data-masking#names-places-and-organizations) require `pii.ner`.
 
 ```yaml
 pii:
   entities: [BR_CPF, US_SSN]        # optional: narrows the engine to two types
 ```
 
-The denial message never quotes the value it found.
+The denial message never quotes the detected value, but the audit event can still include the original statement. Set `audit.redact_statements: true` to keep a stable fingerprint instead of the text.
 
 ### http_resource
 
@@ -474,19 +476,20 @@ A `pii` rule knows which entity classes a statement carries. Whether a statement
 
     | Field | Meaning |
     |---|---|
-    | the key | the **source**: the rule TYPE that reported, one of `pii`, `deny_words_list`, `ai_analysis` |
-    | `rule` | the rule name that matched; the `ai_analysis` finding from an analyzer block carries the LISTENER name here, because a component has no rule name |
+    | the key | The local rule type, such as `pii`, `operation` or `procedure`, or `ai_analysis` for the analyzer |
+    | `rule` | The first matching rule of that type, or the listener name for an analyzer block |
     | `status` | `ok`, `cached`, `skipped`, `unavailable` or `error` |
     | `reason` | always present; the specific word behind a degraded status |
     | `values` | the producer's own payload, absent when it established nothing |
 
-    Findings key by TYPE rather than by name, so several `pii` rules fold into one finding: `values.rules` is the union of the names that matched and every list value unions. `pii` adds `values.entities`, `deny_words_list` adds `values.words`, `procedure` adds `values.procedure`, and a matched pattern's TEXT never travels, because OPA's decision log is a copy of everything sent to it.
+    Several `pii` rules fold into one finding. `values.rules` lists all matching rule names and `values.entities` combines their entity classes. `deny_words_list` adds `values.words` and `procedure` adds `values.procedure`. For `operation`, `table`, `http_resource`, `http_status` and `pattern_match`, the matching rule names suffice. `pattern_match` never adds the matched text to the finding.
   </Step>
 
   <Step title="The policy sees it in input.findings">
     ```json
     {"input": {
       "protocol": "postgres",
+      "direction": "client",
       "operation": "select",
       "tables": ["customers"],
       "effects": ["select"],

@@ -3,12 +3,12 @@ title: "AI Analyzer Reference"
 description: "Classify statements with a language model and block on the risk it reports"
 ---
 
-The analyzer is a per-listener component: an `analyzer:` block declared beside `guardrails`, `opa` and `mask`, not inside them. It sends a statement to a language model and denies on the risk that comes back. It runs wherever a content builder renders the statement for a model: SQL on a `postgres`, `mysql`, `mssql` or `clickhouse` listener, request bodies on an `http` one, tool calls on an `mcp` one.
+The Sidecar's `analyzer` block classifies client statements with a language model. Each listener chooses what to classify, from SQL and database commands to HTTP requests, RPC messages, SSH commands and MCP tool calls. Put the block beside `guardrails`, `opa` and `mask`, not inside them.
 
-It is the only evaluator that leaves the process, costs money per statement and can take a second, so most of its design is about not doing those things. Read the [cost controls](#the-four-cost-controls) before you enable it anywhere real.
+A model call adds latency and can incur a charge. Start with the [cost controls](#the-four-cost-controls).
 
 <Note>
-Classification runs entirely in the Sidecar: it holds the provider credential and reads one YAML file, same as every other feature here. The one exception is [`require_approval`](#holding-a-statement-for-a-person) on a level a person approves, which files a held statement with the Control Plane, or, on a Sidecar with no Control Plane, with the person running it in a terminal. A level the [approval agent](#the-approval-agent) decides stays in the Sidecar.
+The Sidecar sends [the configured input](#what-leaves-the-process) to the model provider and applies the verdict locally. A [human approval](#holding-a-statement-for-a-person) also sends the held statement to the Control Plane, or shows it in the terminal on a standalone Sidecar. The [approval agent](#the-approval-agent) uses the model provider without filing an approval request.
 </Note>
 
 ---
@@ -68,17 +68,15 @@ A field the block does not name inherits the top-level value, so the block overr
 
 ## Where it runs in the chain
 
-Evaluators compose in ascending order of cost, and the chain stops at the first denial:
+Local guardrails run first. A `DELETE` that an `operation` rule denies never reaches OPA or the model. With both OPA and the analyzer configured, the order after guardrails depends on the listener:
 
-```
-Statement ──> guardrails ──> OPA ──> analyzer ──> OPA (decide)
-              free           ~2ms    ~100ms-2s    only where something defers
-                                     costs money
-```
+| Listener | Order after guardrails |
+|---|---|
+| Nothing defers, no gate | OPA, then analyzer |
+| A guardrail or risk level defers, no gate | Analyzer, then OPA (`decide`) |
+| [`opa.gate: true`](#the-gate-phase) | OPA (`gate`), analyzer if selected, then OPA (`decide`) |
 
-A `DELETE` that a `type: operation` guardrail already refuses never reaches a model. That ordering is fixed.
-
-The trailing decide-phase call appears only on a lane where a risk level or a guardrail rule defers. [The gate phase](#the-gate-phase) puts a second decision in front of the analyzer as well.
+The first denial stops evaluation. An approval runs only after the other checks allow the statement.
 
 ---
 
@@ -99,14 +97,20 @@ An ORM issues the same statement shape thousands of times in one session. Withou
         - {resources: ["/api/healthz"]}    # never classified
     ```
 
-    With only `exclude`, a plain lane classifies every statement except the excluded ones. On a gated lane a gate `request` replaces the whole trigger, `exclude` included.
+    With only `exclude`, a plain listener classifies every statement except the excluded ones. A gated listener requires a positive condition alongside `exclude`. A gate `request` replaces the whole trigger, `exclude` included.
 
-    **Omit the trigger and every statement on the lane is classified**: declaring the analyzer is the opt-in, and the cache, `max_calls` and `rate_limit` bound the bill. `--validate` prints a per-lane note naming that cost, so nobody ships it by accident. A lane running [the gate](#the-gate-phase) behaves differently: there the policy decides what gets classified, and an omitted trigger leaves it fully in charge — Rego's silence means skip, and nothing is spent without an explicit `request`.
+    On `postgres`, `mysql`, `mssql`, `oracle`, `clickhouse` and `spanner`, the analyzer skips SQL containing only comments and semicolons, such as a driver's `-- ping`. Executable comments (`/*! ... */`, `/*M! ... */`, `/*T! ... */`) still count as SQL.
+
+    Without a trigger, a plain listener classifies every eligible statement. `--validate` prints a cost warning. On a [gated listener](#the-gate-phase) without a trigger, the analyzer runs only when Rego explicitly requests it.
   </Step>
   <Step title="The cache keys on the statement shape">
-    `WHERE id = 1` and `WHERE id = 2` are one verdict: the Sidecar strips literals from SQL before hashing. On an HTTP lane the key holds the method, the normalized resource, the query string and the body, so `/users/12345/orders` and `/users/67890/orders` share an entry while `?export=all` and `?export=none` do not. A query value changes what a request does; a path id does not.
+    The verdict cache is off by default. Set both `cache.size` (maximum entries) and `cache.ttl_sec` (lifetime in seconds) to positive values to enable it. A zero or omitted listener field inherits the top-level value. To cache only some listeners, leave the top-level cache off and enable it on those listeners.
 
-    Caching on shape beats caching on bytes. The shape carries the risk.
+    SQL literals normally share a verdict: `WHERE id = 1` and `WHERE id = 2` have the same shape. A [database resource check](#database-resource-checks) that returns different estimates can separate them. `send: refuse` still checks each statement before a cache lookup.
+
+    HTTP uses the method, normalized resource, query names and values, allowlisted headers and captured body. `/users/12345/orders` and `/users/67890/orders` can share an entry, but `?export=all` and `?export=none` cannot. HTTP and gRPC payloads keep their values.
+
+    Prepared statements can reuse an exact-text verdict on the same connection even with the listener cache off. This reuse is separate from the shape cache and does not apply when the model input includes a resource check.
   </Step>
   <Step title="rate_limit caps the speed">
     A token bucket per listener: `calls` per `per_sec` seconds, with at most `burst` sent back to back after a quiet period (`burst` defaults to `calls`). `calls` and `per_sec` are required together, after inheritance. An empty bucket reports `rate_limited`, and the listener classifies again as the bucket refills: `30` per `60` sends 30 at once, then one every two seconds.
@@ -136,14 +140,86 @@ Trigger on `operations` for anything load-bearing. `tables` comes from a scanner
 
 ---
 
+## Database resource checks
+
+Set `resource_check: true` in a listener's `analyzer` block to include database estimates in the model input. For example, the same query might read a few rows through an index on one database and scan millions on another.
+
+```yaml
+listeners:
+  - name: orders
+    protocol: postgres
+    listen: 127.0.0.1:15432
+    upstream: orders:5432
+    analyzer:
+      trigger: {operations: [select, update, delete]}
+      resource_check: true
+      high: warn
+```
+
+For a selected `select`, `insert`, `update` or `delete`, the Sidecar uses the client's connection and permissions before forwarding the statement. It checks up to eight distinct tables or collections. The extra input is at most 2 KiB and can include object names, estimated sizes, indexes and a plan. The Sidecar never asks for `EXPLAIN ANALYZE`.
+
+The check needs room in `max_calls` and `rate_limit` but spends neither. A missing, partial or failed check does not itself deny a statement. The analyzer uses the information available, or just the statement. Use a guardrail, not a model estimate, for a hard restriction.
+
+Only the five listeners below perform checks. Other protocols accept the setting but do not query the upstream. The Control Plane serves it only to Sidecars that report `analyzer_resource_check`.
+
+### What each database reports
+
+| Listener | When the Sidecar can query it | What the model can see |
+|---|---|---|
+| `postgres` | Idle connection, no transaction or outstanding reply | Sizes, indexes and `EXPLAIN`. Views and foreign tables have no size of their own. PostgreSQL 12 and later can supply a generic plan for `$n` parameters using the client's parameter types. |
+| `mysql` | MySQL 5.7.20 or later, `COM_QUERY`, autocommit on, no open transaction. Not MariaDB, TiDB, Vitess or `COM_STMT_*`. | Sizes and indexes from `information_schema`. Only `SELECT` gets a plan. Temporary tables have no catalog size. |
+| `mssql` | SQL Server 2017 or later, TDS 7.2 or later, SQL batches only. No RPC, MARS, open transaction or `IMPLICIT_TRANSACTIONS`. | Sizes and indexes in the current database only. No plan. Temporary tables and synonyms have no size. Linked servers and other databases are omitted. |
+| `mongodb` | No outstanding reply. `find`, read-only `aggregate`, `count`, `distinct`, `update`, `delete` and `findAndModify`. | `$collStats`, `listIndexes` and the winning `explain` plan at `queryPlanner` verbosity. No plan row or cost estimates. Views have no size. The built-in `read` role permits the checks. |
+| `clickhouse` | Native protocol, no outstanding reply or Pong, no external tables. `SELECT`, `UPDATE`, `DELETE` and inserts that read. | Size, primary key and partition key from `system.tables`. No skipping indexes or plan. ClickHouse can execute subqueries and functions during `EXPLAIN`. |
+
+MongoDB skips inserts, commands already inside `explain`, aggregations with `$out` or `$merge`, and commands that contain `$where`, `$function` or `$accumulator`. A write with multiple statements or over 64 KiB gets no plan. Checks use the client's `$readPreference` and `apiVersion`, without session or transaction fields.
+
+On MySQL and SQL Server a check could change the result of a subsequent diagnostic statement. The Sidecar skips the entire client write when it reads the previous result, for example `ROW_COUNT()`, `SHOW WARNINGS` or `@@ROWCOUNT`. It also skips batches where a database or schema change could alter how a later name resolves. MySQL session counters still count the check queries.
+
+### Timeouts and connection effects
+
+The check has a 500 ms deadline, separate from the model timeout. Cancellation can take longer:
+
+- **PostgreSQL:** The check runs in its own read-only transaction with lock and statement timeouts. The Sidecar sends a cancellation on a new connection at the deadline and closes the client connection if the upstream has not finished two seconds later.
+- **MySQL:** The check temporarily sets `lock_wait_timeout` to 1 second, `transaction_read_only` on and `max_execution_time` to 400 ms. It restores them afterward and leaves `@_hoop_chk_*` variables set to `NULL`. If it cannot set the limits, it stops checking that connection. An upstream that does not answer within 2.5 seconds loses the connection.
+- **SQL Server:** The Sidecar sends an attention at the deadline and drains the reply. A server error other than a lock or timeout stops further checks on that connection.
+- **MongoDB:** The commands share 400 ms of `maxTimeMS`.
+- **ClickHouse:** The Sidecar sends no query settings, so read-only users can run the check. At the deadline it sends a cancellation and drains the reply.
+
+### Check cache and verdict cache
+
+The Sidecar looks up database facts **before** looking up a verdict. The check block is part of the verdict key. A cached verdict can still cost a database query, and turning off the verdict cache does not force fresh database estimates.
+
+Each listener keeps size and index information and plans for 30 seconds, up to 4,096 entries in each cache. MySQL and SQL Server do not cache either. If a connection is busy, the analyzer may have only cached information.
+
+- **PostgreSQL:** Facts are scoped to the database, current role and table. Schema-qualify names where possible. A bare name is cached only if it identifies one relation in the database. A new name conflict can take until expiry to appear. Role changes suspend reuse until the role is checked again. Temporary tables and changes to planner settings isolate the session's cache. Changes made inside a function may not be visible to the Sidecar.
+- **MongoDB:** SCRAM, PLAIN and X.509 logins share entries per authenticated user. Connections without a login share a cache. Other authentication mechanisms, an unacknowledged login, a second login or a logout isolate the connection.
+- **ClickHouse:** Facts are scoped to database and user. After `USE`, `SET` or a temporary table, the connection keeps its own cache.
+
+<Warning>
+The cache does not distinguish servers behind one upstream address. Use separate listeners for servers with different data, such as ClickHouse shards with local tables.
+</Warning>
+
+PostgreSQL can reuse a plan across changes to spacing, ordinary comments, assigned values, `INSERT ... VALUES` and simple comparisons on a single-column unique key. It keeps optimizer hints, ranges and other values that may change estimates. A shared plan can estimate one row even when the new values match none. Views, rewrite rules and statements with eight or more tables retain all literals. Statements over 16 KiB or with ambiguous string escaping use the exact text.
+
+MongoDB plans normally reuse commands of the same shape and value types. Field paths, sorts, projections, limits and regular expressions can change the plan. The Sidecar keeps all values for a hint, collation, view, partial, sparse or wildcard index, eight or more indexes, or eight collections.
+
+### Troubleshoot a missing check
+
+Read `metadata.resource_check_status` on the statement's audit event separately from `ai_status`. `ran` and `cached` describe the database check, not whether the Sidecar called the model. For `skipped`, `partial`, `failed` or `cancelled`, check `resource_check_reason`. `resource_check_ms` measures the query when one ran.
+
+`metadata.resource_check` contains the redacted block. The audit copy omits index definitions that contain more than plain names. Look for `resource check incomplete`, `resource check failed` or `resource check cancelled` in the Sidecar log. Database logs identify check SQL by `/* hoop sidecar resource check */` and MongoDB commands by `comment: "hoop sidecar resource check"`.
+
+---
+
 ## Actions
 
 | Action | Effect |
 |---|---|
 | `allow` | Forward. The verdict is still recorded. |
 | `warn` | Forward and record the risk. Observe-only, one tier at a time. |
-| `block` | Deny, with the model's own title in the protocol's error frame. A verdict the cache reuses for other text, such as other values, sends `refused by risk analysis` instead. A lane `message` replaces both. |
-| `defer` | Forward, and hand the decision to a decide-phase OPA call that reads the risk level. |
+| `block` | Deny with the model's title and explanation. A listener `message` replaces both. A cached verdict for different text sends `refused by risk analysis` instead, so it cannot quote another statement. |
+| `defer` | Pass the risk level to OPA for the `decide` phase before forwarding. |
 | `require_approval` | Hold the statement until it is approved. A level a person approves files the statement with the Control Plane, or [the person at the terminal](#approving-in-the-terminal), and waits up to 30 minutes. An approval runs it; a timeout denies, and an identical retry after approval forwards once. With `approval_mode: return` it denies at once instead of waiting. A rule can [limit the time](#time-limits) to decide and to use the approval. A level the [approval agent](#the-approval-agent) decides gets its answer at once, in the Sidecar. See [Holding a statement for a person](#holding-a-statement-for-a-person). |
 | `ai-handoff` | Let the hand-off agent select the action, from the level's allowed actions. See [Handing off to the AI agent](#handing-off-to-the-ai-agent). |
 
@@ -151,11 +227,7 @@ A risk level you do not name defaults to `allow`, so you opt into blocking a tie
 
 An `allow`, `warn`, `require_approval` or `ai-handoff` level can also let the AI apply guardrail and masking rules to the statement. See [AI-applied Guardrails and Data Masking](#ai-applied-guardrails-and-data-masking).
 
-A blocked statement reaches the user the same way every other denial does:
-
-```
-FATAL:  unbounded delete against the customer ledger
-```
+PostgreSQL sends the explanation as `DETAIL`. Other protocols send `title: explanation` in one message. MySQL limits it to 511 bytes and Oracle to 242. A block's audit message contains the title only, or `refused by risk analysis` when the sink redacts statements.
 
 ### defer hands the verdict to Rego
 
@@ -236,7 +308,8 @@ An `approvers.<level>` entry has these keys:
 | `type` | `human` or `ai_agent`. Required |
 | `groups` | Who may approve a `human` level. Empty: the administrators (unless `owners: true`) |
 | `owners` | When `true`, the sidecar's configured owners (`sidecar_owners`) may approve a `human` level. With `groups` empty, only the owners approve. Default delivery is Slack DM with no fallback to the organization default channel |
-| `notify` | Delivery override for a static `human` level: `{slack: {delivery: "dm" \| "channel" \| "both"}}` |
+| `routing` | [AI routing](#ai-routing-of-approval-requests) for a `human` level instead of fixed `groups` or `owners` |
+| `notify` | [Slack delivery](#notify-fixed-approvers) for a static `human` level. With `routing`, set `routing.notify` instead. |
 | `all_groups_must_approve` | When `true`, every approver group on the level (including `owners` when set) must approve. Cannot be combined with `min_approvals` |
 | `min_approvals` | Minimum number of approver groups that must approve (default `1`). Cannot be combined with `all_groups_must_approve` |
 | `distinct_approvers` | When `true`, each approval group must be approved by a different person (second pair of eyes). Requires `all_groups_must_approve` or `min_approvals >= 2` |
@@ -325,7 +398,7 @@ Rules that always apply:
 
 When that rule is the AI Analyzer rule's own, the Control Plane sets its groups from `approvers`, not from the request. It uses the groups every `human` level names, when all of them name the same, non-empty list. Otherwise it sets none, and only administrators approve. So no one approves a level on an older Sidecar that they could not approve on a new one: more oversight, not less.
 
-A block with `approvers` and no `approval_rule` is refused to such a Sidecar, naming the capability.
+The Control Plane refuses to serve a block with `approvers` and no `approval_rule` to such a Sidecar. It also refuses a downgrade when a level sets `routing`, `notify`, `owners`, `escalate`, `all_groups_must_approve` or `min_approvals`, even with an `approval_rule`.
 
 The Control Plane also strips `notify`, `owners`, `escalate`, `all_groups_must_approve`, `min_approvals`, `distinct_approvers`, and `force_groups` when serving a Sidecar that decodes `approvers` but does not report the corresponding capability (`analyzer_approver_notify`, `analyzer_approver_owners`, `analyzer_approver_escalate`, `analyzer_approver_min_approvals`, `analyzer_approver_distinct_approvers`, `analyzer_approver_force_groups`), while continuing to enforce the policy on the Control Plane side.
 
@@ -426,6 +499,29 @@ An expired approval request releases nothing. The Sidecar denies with `the appro
 
 A time to decide shorter than 30 minutes ends a hold sooner: the next poll reads **Expired** and denies. A limit longer than 30 minutes does not make a hold wait longer.
 
+#### Notify fixed approvers
+
+For a `human` level with fixed groups, `notify` changes who receives a notification, not who can approve. Without an override, the Control Plane posts in the listener's Slack channels or the organization's default channel.
+
+```yaml
+approvers:
+  high:
+    type: human
+    groups: [payments-approvers]
+    notify:
+      slack: {delivery: dm}
+```
+
+| `notify.slack.delivery` | Delivery |
+|---|---|
+| `dm` (default inside `slack`) | Direct message to each active or invited group member with a Slack ID. No channel fallback, even if nobody is reachable. |
+| `channel` | All `channels_candidates` that belong to the listener or are the default channel. Omit the list to use the usual channels. |
+| `both` | Direct messages and channel posts. |
+
+With `owners: true`, delivery defaults to direct messages and never uses the organization's default channel. For `channel` or `both`, name listener channels in `channels_candidates`. Each gets a notice without the statement or approval buttons.
+
+`escalate: {after_sec: 900, groups: [payments-oncall]}` adds the on-call group to a still-pending request after 15 minutes and sends its members Slack direct messages. Decided and expired requests do not escalate.
+
 #### AI routing of approval requests
 
 `approvers.<level>` names who approves a held level, in place of the listener's `approval_rule`. A `human` level with fixed `groups` is static. A `human` level with `routing` lets an AI agent on the Control Plane select who gets each approval request:
@@ -449,22 +545,24 @@ listeners:
         medium: {type: human, groups: [sre]}        # static
 ```
 
-<Note>
-This page documents `routing` only. The full `approvers` reference, with `ai_agent` levels and `prompt`, is a separate page that lands with its own release.
-</Note>
-
 | Key | Meaning |
 |---|---|
 | `candidates` | The groups the agent selects from. Empty or absent: every group. |
-| `notify.<integration>` | `slack` or `teams`. A key that is present notifies through that integration when the organization set it up. Absent `notify`: the notifications of today. |
+| `notify.<integration>` | `slack` or `teams`. Only Slack delivers notifications. Omit `notify` for default delivery. |
 | `notify.<integration>.delivery` | `dm`, `channel` or `both`. Empty: `dm`. |
 | `notify.<integration>.channels_candidates` | The channels the agent selects from for `channel` and `both`: Slack channel ids, or Teams channel ids (`19:...@thread.tacv2`). Empty: every channel the integration reaches. |
 
-`routing: {}` is valid: AI routing over every group, with the notifications of today. `groups` and `routing` are alternatives: one entry carries one of them.
+`routing: {}` allows the agent to select from every group and uses default notifications.
 
-**The Control Plane routes.** It runs the routing when it opens the approval request, with the organization's AI provider. The agent reads the approval history of this Sidecar and listener (the last 100 decided approval requests of the last 90 days) and selects one or more groups, the members of those groups to notify, and the channels. It reads opaque ids only, never a name or an email, and the statement as a shape with its literals removed: no value or comment reaches it, and table and column names stay. A protocol with no shape (http, grpc, ssh) sends none. The requester is never routed to and never notified, nor is a user outside the selected groups. No email is sent. The approval request records the groups, the notified users, the channels and the reason, and its details on the **Approvals** page show them.
+**The Control Plane routes.** Its agent uses the organization's AI provider and the last 100 decided approval requests for this Sidecar and listener in the past 90 days. It selects groups, users to notify within those groups and channels. It excludes the requester and groups without an eligible approver. It sends no email.
+
+**What the routing model sees.** The model receives opaque user IDs, not names or email addresses. SQL retains bare table and column names but removes literals, binds, comments and quoted names. MongoDB retains operators and identifier-like keys, which can themselves contain user or customer IDs. An unreadable statement or a protocol without a shape, such as HTTP, gRPC or SSH, contributes no statement text.
+
+**If nobody is reached.** Only the listener's Slack channels and the default channel are eligible. If no notification arrives, a Slack `dm` route tries direct messages to all reachable approvers in the selected groups, never a channel. If channel delivery is allowed, the Control Plane can fall back to the usual channels without retrying a failed post. The approval details record the selected groups, users, channels and fallback outcome.
 
 **The routing has 20 seconds.** On no AI provider, a timeout, a provider error, a refusal, no tool call or more than one, an invalid decision or no valid group, the Control Plane falls back to static routing: every candidate group gets the approval request. The approval request records the fallback and its cause. The routing time is part of the hold's wait.
+
+The Sidecar allows at least 30 seconds for filing, or `timeout_sec` if longer. Claiming an approval uses `timeout_sec`.
 
 **What the Sidecar sends.** The Sidecar files the level as before and never the routing: the Control Plane reads `routing` from the config it served to this Sidecar, as it reads `groups`. A routed level's filing also carries `principal`, the statement's user as the Sidecar sees it (identity header, database user; at most 256 bytes), so the Control Plane can keep the requester out. A static level or an `approval_rule` filing never sends it.
 
@@ -483,7 +581,8 @@ These are refused at load, by `--validate`, and by the Control Plane at save:
 
 | Setting | Why |
 |---|---|
-| `groups` and `routing` on one entry | They are alternatives |
+| `groups` or `owners` beside `routing` | Choose fixed approvers or AI routing |
+| `notify` beside `routing` | Use `routing.notify` |
 | A blank entry in `routing.candidates` or in a `channels_candidates` | It matches no group or channel |
 
 <Warning>
@@ -505,6 +604,7 @@ By default the Sidecar spends an approval when it releases the statement. An htt
 |---|---|
 | http `4xx` | Given back (`APPROVED`) |
 | grpc `INVALID_ARGUMENT`, `NOT_FOUND`, `ALREADY_EXISTS`, `PERMISSION_DENIED`, `RESOURCE_EXHAUSTED`, `FAILED_PRECONDITION`, `ABORTED`, `OUT_OF_RANGE`, `UNIMPLEMENTED`, `UNAUTHENTICATED` | Given back |
+| A Sidecar inspection refusal after release, such as a later gRPC message over 16 MiB (`x-hoop-denied: limit`) | Spent |
 | Any other status, or a grpc response message | Spent (`EXECUTED`) |
 | None: the connection ends first | Spent |
 
@@ -614,7 +714,7 @@ Text an approver cannot see, such as a zero-width space or a bidi control, takes
 
 **grpc** files the method path, a newline, then the message as protojson. **spanner** files the SQL alone when it reads SQL from the message, and the grpc form otherwise. The spanner approver reads the SQL, not its parameters or the database it runs against, so an approval releases the query with any bound values. Both need `grpc.capture_payload: true`, and the http consequences apply:
 
-- A message larger than `grpc.max_payload_bytes` denies without filing.
+- A message larger than `grpc.max_payload_bytes` denies without filing. With `grpc.refuse_over_limit`, the Sidecar refuses it before the hold.
 - A message carrying a request id, a nonce or a transaction id never matches twice. Metadata is not filed, so a trace header does not break a match.
 - The request headers reach the upstream before the analyzer decides; the message does not.
 
@@ -635,7 +735,7 @@ listeners:
       approval_rule: prod-approvers
 ```
 
-**The approval is exact, apart from a body value that `match_ignore` names; the classification is not.** The [cache](#the-four-cost-controls) keys on the statement shape with literals stripped, so `WHERE tenant = 'test'` and `WHERE tenant = 'prod'` share one verdict. A shape rated high holds every statement of that shape, each filing its own approval request. A shape rated low forwards without a hold, even when a later literal makes it the dangerous one. Set `cache: {size: 0}` on a listener where every statement must be judged on its own, and pay one model call per statement.
+**Approval matching is separate from classification.** With [verdict caching](#the-four-cost-controls) enabled, `WHERE tenant = 'test'` and `WHERE tenant = 'prod'` can share a risk level. A high verdict can trigger separate approvals for both statements. A low verdict can let both run without a hold. If literal values change the risk, leave the top-level cache off and enable it only on other listeners.
 
 **A holding listener fails closed.** `fail_open` answers for a model vendor's outage, not for a human gate, so it is not consulted on a listener where any risk level asks for `require_approval`. Each of these denies there:
 
@@ -647,6 +747,8 @@ listeners:
 | The Control Plane times out, refuses the approval request or answers something unreadable | `statement held for human approval: the approval request could not be filed` |
 
 A statement the trigger does not match still forwards, as on any listener.
+
+In `mode: observe`, the Sidecar records a would-be hold as `guardrails.would_deny` and forwards the statement. It neither files an approval request nor calls the approval agent. Classification can still incur a charge.
 
 Human approval works only through the analyzer. A guardrail rule and a deprecated `ai_analysis` rule both refuse `require_approval` (or `require_review`) at startup, along with the other misconfigurations listed in [What startup refuses](#what-startup-refuses).
 
@@ -851,7 +953,7 @@ The audit record carries `ai_rules`, a JSON list of `{kind, rule | definition, r
 
 #### Where a mask applies
 
-Every mask path fails closed. Where the response of one statement cannot be told apart, the gate denies the statement the AI masked. Where a masked response might leave unmasked, it denies the response. The message says why.
+Every mask path fails closed. If the Sidecar cannot isolate the response, it denies the masked statement. If it cannot safely mask the result, it denies the response. An AI mask on undecodable client bytes (`unknown` with `parse_error`) denies the statement on every protocol.
 
 | Protocol | A mask applies to | Refused |
 |---|---|---|
@@ -859,17 +961,18 @@ Every mask path fails closed. Where the response of one statement cannot be told
 | `http` | The response to its request, until the next request after it | See the list below |
 | `postgres` | The response up to its own ReadyForQuery | A masked statement while an earlier response is outstanding (counted from the first byte of the connection); a masked `Parse` (extended query protocol); a statement sent before the masked response ended; a masked statement sent with others in one read |
 | `mysql`, `oracle`, `clickhouse` | Every server byte for the rest of the connection | Every later statement on the connection (the gate reads no end-of-response marker on these listeners; reconnect); a masked statement sent with others in one read |
-| `mssql`, `mongodb`, `ssh`, `ica`, plug-ins, grpc without descriptors, `grpc.raw`, `grpc.discover.fail_open` | Nothing | Every masked statement (the listener warns at start) |
+| `mssql`, `mongodb`, `ssh`, `ica`, `mcp`, plug-ins, grpc without descriptors, `grpc.raw`, `grpc.discover.fail_open` | Nothing | Every masked statement or tool call (the listener warns at start) |
 
 On `http`, the gate refuses:
 
 - any request while the masked response is not complete
 - a masked request behind an outstanding one
 - a masked WebSocket message
+- a masked request after the Sidecar forwarded undecodable client bytes, or any request if a mask was installed in the same read as those bytes. Reconnect before sending another masked request.
 - an upgrade
 - before any of its bytes leave, a masked response whose head is not whole in the first read, or whose non-empty body is compressed (any `Content-Encoding` but `identity`), chunked (the codec masks it in pieces that can split a value), close-delimited, longer than 16 MiB (the codec's masking limit), or of a media type the codec does not read. It reads none, JSON types and text types: `text/*`, `application/xml`, `application/yaml`, `application/javascript` and form-urlencoded. Heads end at CRLFCRLF or LFLF, as the codec reads them.
 
-On the "Nothing" row: on mssql the codec forwards some result data (SQL_VARIANT, XML, past its buffer limit) unmasked without saying so. `grpc.raw` rewrites only the declared `string_fields` and forwards the rest. `fail_open` forwards what it cannot decode while discovery fails.
+On MSSQL some result types can pass without masking. `grpc.raw` rewrites only declared `string_fields` and `discover.fail_open` forwards what it cannot decode during a discovery failure. An MCP listener can mask results with its own [static entity rules](/setup/configuration/hoop-sidecar/protocols/mcp#masking), but not with a rule for a single tool call.
 
 On postgres, the gate counts, from the first byte of the connection, the responses the client asked for and the ReadyForQuery messages the server sent. A masked statement is admitted only when nothing is outstanding, and its plan ends at its own marker, never at another statement's. When the count is in doubt (lost framing, more markers than requests, a masked read that asks for no response or for several), the plan lasts for the connection and the connection takes no further statement.
 
@@ -969,13 +1072,13 @@ A listener that holds statements for approval is the exception. There `fail_open
 | `redacted` | Each detected value is replaced with its entity class before the statement leaves the process. |
 | `refuse` | A statement containing a detected entity is denied locally. No call is made. |
 
-Neither mode needs a `pii` section: with the section omitted every supported entity is enabled, so a detector is always there to redact with. Set `pii.entities` to narrow what those modes look for.
+`redacted` and `refuse` use the [same detector as masking](/features/data-masking#detection). Without a `pii` section every built-in type is enabled. Both `pii.entities` and `pii.ignored` narrow the scan.
 
 <Warning>
 A Sidecar whose job is keeping taxpayer IDs out of a database's own query log must not post them to a model vendor. If you run PII detection, run `send: redacted`.
 </Warning>
 
-HTTP headers never reach the model, even ones a lane allowlists for policy. An allowlist that is safe for a local rule is not safe to hand a third party.
+On HTTP, [allowlisted request headers](#what-the-http-lane-shows-the-model) can reach the provider as well as local policy and the audit trail. Only allowlist values you can share with the provider.
 
 ---
 
@@ -1031,7 +1134,7 @@ Changing a prompt invalidates cached verdicts for the lanes it applies to, so a 
 
 ## What the HTTP lane shows the model
 
-The HTTP codec exposes nothing by default: no bodies, no headers. The `http` block decides what the analyzer sees, except that a lane that holds for approval captures request bodies.
+The analyzer can classify a request without a body. By default the model sees the method, request target, normalized resource when it differs from the path, and `Content-Type` when present. Use `http.headers` for additional headers and `http.capture_body` for the payload.
 
 ```yaml
   - name: api
@@ -1039,28 +1142,33 @@ The HTTP codec exposes nothing by default: no bodies, no headers. The `http` blo
     http:
       capture_body: true
       max_body_bytes: 8192
-      headers: [Content-Type, Accept]
+      headers: [Accept]
 ```
 
-A request with no body is classified from its request line and the headers in `http.headers`. On a REST API the path is the operation: `GET /api/v1/namespaces/prod/secrets/db-root` says what a kubectl user is about to read, and the `Accept` header says whether they want the names or the contents. `capture_body: true` adds a POST's payload. Without it, a write reaches the model as its request line alone, unless the lane holds for approval. A bodiless response (a 204, a 101) is never classified.
+On a Kubernetes API, `GET /api/v1/namespaces/prod/secrets/db-root` identifies the Secret. `Accept` distinguishes a table view from a request for the contents. The analyzer includes the allowlisted names and values in the verdict cache key. Leave out per-request IDs such as `Kubectl-Session` or every request can miss the cache.
 
-Headers you allowlist reach the model under the same terms as policy and the audit trail. `authorization`, `cookie`, `proxy-authorization` and `set-cookie` cannot be listed. The cache keys on the headers the model sees, so a per-request header such as kubectl's `Kubectl-Session` UUID turns every request into a model call; leave it out.
+`authorization`, `cookie`, `proxy-authorization` and `set-cookie` cannot be allowlisted. The [approval mode headers](#a-client-picks-its-own-mode) reach policy and audit but are excluded from both the prompt and cache key.
+
+A listener that holds for approval captures request bodies even with `capture_body` off. On routes that [extract SQL](/setup/configuration/hoop-sidecar/protocols/http#sql-in-request-bodies), the analyzer classifies each extracted statement instead of also grading its HTTP envelope.
 
 A `grpc` or `spanner` lane needs `grpc.capture_payload: true`, because a payload is the only thing an RPC has to show. A lane whose protocol has no content builder at all is refused rather than left classifying nothing.
 
 ### What the model receives
 
-The Sidecar sends the request line as the client wrote it, then the resource the trigger matched on its own line where it differs, then the content type, the allowlisted headers in name order, and the body. For `POST /orders/12345?export=all`:
+The Sidecar renders the request line, resource, content type, allowlisted headers in name order, then the captured body. For example:
 
 ```
 POST /orders/12345?export=all
 Resource: /orders/*
 Content-Type: application/json
+Accept: application/json
 
 {"status": "cancelled"}
 ```
 
-The request line keeps the literal id, the query string, the client's escaping and the parameter order. The model judges intent, and `?export=all` or `?limit=100000` is part of it. The resource form exists to fold those away for policy, so policy rules keep matching on `Resource`. Under `send: redacted` the detector runs over this whole text, path included, before it leaves the Sidecar. No header other than `Content-Type` reaches the model, whatever `http.headers` allowlists for policy.
+The request line retains IDs, escaping and parameter order, with sensitive query values already replaced by the [HTTP listener](/setup/configuration/hoop-sidecar/protocols/http). Through GKE Connect Gateway the request line keeps the cluster prefix and `Resource:` shows the Kubernetes path without it.
+
+`http.max_body_bytes` limits body capture. The analyzer marks a truncated body and applies `max_input_bytes` to the rendered request, including the headers. With `send: redacted`, the detector scans that text, including the path and header values, before transmission.
 
 ## An SSH lane classifies `exec_line` only
 
@@ -1371,16 +1479,10 @@ strongest first.
     ```
 
     <Warning>
-    `defaultMode: 0400` is required. Kubernetes mounts secret files `0644` by
-    default, and the Sidecar refuses anything readable by group or other:
-
-    ```
-    credential file is readable by group or other:
-    /run/secrets/vertex/key.json is 0644, want 0600 or stricter
-    ```
-
-    That refusal is deliberate. A key every process on the node can read is
-    already disclosed, and startup is the only moment anyone acts on it.
+    Set `defaultMode: 0400` for an owner-only Secret. Kubernetes otherwise
+    defaults to `0644`, which the Sidecar refuses. Group read is allowed
+    for a volume mounted with `fsGroup`. Group write or execute, or any
+    permissions for other users, stop startup.
     </Warning>
 
     Mounting config and credential separately keeps the ConfigMap safe to
@@ -1440,7 +1542,7 @@ environment. A `0400` file exposes it to none of them.
 | Layer | What it stops |
 |---|---|
 | A path in the config, never the material | The key reaching git, a ConfigMap, a diff or a support ticket |
-| The `0600` refusal at startup | A key any local account can read |
+| Credential file permissions at startup | Group write or execute access, and any access by other users |
 | A type that refuses to print | `%v`, `%#v`, `json.Marshal` and structured logs |
 | A curated `/config` | The admin endpoint publishing it |
 
@@ -1492,7 +1594,9 @@ curl -s localhost:19002/api/stats             | python3 -m json.tool
  "risk_level": "medium"}
 ```
 
-The model's title and explanation reach the user on a denial. The record keeps the level, the model's title (`ai_title`) and explanation (`ai_explanation`), and, with `resource_check: true`, the check the model read (`resource_check`, `resource_check_status`, `resource_check_ms`, `resource_check_reason`). The title and explanation are recorded only for the text the model read, never for a verdict the cache reuses for other values, and only after the PII detector redacted them. A sink with `redact_statements: true` drops both. The reasons of the [approval agent](#the-approval-agent) and the [hand-off agent](#handing-off-to-the-ai-agent) are recorded only after the PII detector redacted them.
+The model's title and explanation reach the user on a block unless a listener message replaces them or the verdict came from different text. The audit record keeps `ai_title` and `ai_explanation` only for the text the model read and only after PII redaction. A sink with `redact_statements: true` drops both. The [approval agent](#the-approval-agent) and [hand-off agent](#handing-off-to-the-ai-agent) reasons are also redacted before recording.
+
+With `resource_check: true`, [the check fields](#troubleshoot-a-missing-check) show what the model read or why a check did not run.
 
 <Note>
 One block per lane. A lane wanting several analyzers, say different triggers with different prompts, has no block equivalent yet: it keeps its deprecated `ai_analysis` rules until it can express itself as one block, and `--validate` counts what is left to migrate on each lane. If more than one evaluator classifies the same statement, the record keeps the **highest** risk reported, together with the action mapped to it, rather than whichever evaluator ran last.
@@ -1673,7 +1777,7 @@ Each of these would otherwise load, evaluate and do nothing:
 | `action` set on a deprecated `ai_analysis` rule | Refused: risk maps to actions through `high`, `medium` and `low`. The block has no `action` field at all. |
 | `opa.gate: true` on a lane with no analyzer block | Refused: a round trip per statement that gates nothing |
 | A `provider` the binary does not link | Refused, listing what it does link |
-| A credential file readable by group or other | Refused, reporting the mode |
+| A credential file writable or executable by group, or accessible to other users | Refused, reporting the mode. Group read is allowed. |
 | An endpoint with userinfo or a query string | Refused: `/config` would publish it |
 | An analyzer on a gRPC lane without `grpc.capture_payload` | Refused: every RPC would be skipped |
 | A trigger naming an operation the lane never classifies — any SSH operation but `exec_line` | Refused, naming the operation and what the lane does classify |
@@ -1766,6 +1870,7 @@ Three things change with the move, all visible rather than behavioral traps:
 - **Requests only.** A response verdict cannot prevent a write that already ran.
 - **A slow classification can outlive the upstream's keep-alive.** The Sidecar holds a request while it classifies. On an `http` lane, an upstream that closes before either side sent a byte is dialed again, once. A later request on a kept-alive connection is not: an upstream with a short keep-alive (gunicorn defaults to 2s) hangs up before a 3s model call returns, and the client reads an empty reply. Raise the upstream's idle timeout above your analyzer's p99.
 - **A model refusal counts as high risk.** When the model declines to classify (Anthropic `stop_reason: refusal`, a Gemini block reason or safety stop (not a recitation or personal-data stop), an OpenAI refusal or `content_filter`), the statement takes the listener's `high` action, whatever `fail_open` says. On a listener that fails closed, an `allow` or `warn` high level blocks it, and a `defer` level forwards it only when OPA explicitly allows it: an OPA error, an undefined decision or a decision the gate phase skipped denies it, whatever OPA's `fail_open` says. A `high: defer` listener hands it to OPA as `status: ok`, `reason: model_refused`, with `values.risk_level: high` and `values.refusal_category` (Anthropic's category, else `null`). The audit trail records `ai_status: model_refused`, and OPA records it when its decision logging is on. Earlier Sidecars treated a refusal as an `error`, so upgrading changes three outcomes: on a `fail_open: true` listener, `high: block` now blocks a refusal they allowed; on a `fail_open: false` listener, `high: defer` now forwards a refusal OPA explicitly allows, where they denied it; and a listener that holds for approval now files an approval request where they denied the statement. That approval request shows the risk level and the statement, not the refusal title. A refusal is never cached, so the next statement asks the model again. A model that declines in prose is not detected: it stays an `error`.
+- **A refusal does not start another AI decision.** A human can approve a held refusal, but an approval agent rejects it. A hand-off uses its most restrictive allowed action, and no AI rule is applied. A provider HTTP `400` or prose refusal is an error, not a structured model refusal.
 
 ---
 
