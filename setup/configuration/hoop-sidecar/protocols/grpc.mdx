@@ -223,14 +223,13 @@ inspection_budget_bytes: 268435456   # 256 MiB
 
 - Without the key, or with `0`, the budget is 50% of the container memory limit. With no container limit, there is no budget. A negative value is refused. A change needs a restart.
 - The budget counts the bytes of each message. To capture or mask a message, the lane also decodes it, and a message of many small fields can decode to 10 or more times its size. That memory is not in the budget: size the container for it.
-- For a 1 GiB Sidecar whose messages carry many short fields, such as result rows, set `inspection_budget_bytes: 33554432` (32 MiB). In our test, the default held 20 streams of such 16 MiB messages, and the Sidecar ran out of memory at 25 to 50; with 32 MiB, 50 streams finished at the same throughput. With 32 MiB, at most 128 messages wait at one time, and more are refused at once.
+- For a 1 GiB Sidecar whose messages carry many short fields, such as result rows, set `inspection_budget_bytes: 33554432` (32 MiB). At 32 MiB, at most 128 messages wait at one time, and additional messages are refused at once.
 - A message that does not fit waits for space, up to 30 seconds. Then the client gets `RESOURCE_EXHAUSTED` with `x-hoop-denied: limit`, and the audit trail records a violation under the rule `inspection-limit`. A message bigger than the whole budget is refused at once.
 - A message over 16 MiB that the lane holds is refused the same way, with or without a budget. No setting changes the 16 MiB limit.
 - The lane holds a request when it has `capture_payload` or `strict`, and a response when it has `capture_payload`, masking or `strict`. It does not refuse a message it does not hold. A lane without `strict` or masking forwards a method the descriptors do not define uninspected, at any size. A discovering lane holds no message before its schema loads.
 - After its header, the rest of a message must keep coming. A message that stalls for 30 seconds, or does not arrive within 30 seconds plus its size at 64 KiB a second, ends the call.
-- With a budget, each call gets a 64 KiB receive window. One call then moves at most about 64 KiB per round trip, where the Sidecar receives across a slow hop: measured 17.3 MB/s at a 3.5 ms round trip and 4.7 MB/s at 14 ms. The cap is per call. A container memory limit always gives a budget, and the window has no setting.
+- With a budget (always active when a container memory limit is set), each call gets a 64 KiB receive window, capping throughput to about 64 KiB per round trip across a slow hop. The window has no setting.
 - At start, the Sidecar logs `grpc inspection budget` with its `source` (`config`, `cgroup` or `none`) and its `bytes`.
-- A Control Plane serves the key only to a Sidecar that reports `inspection_budget_bytes`.
 
 For measured memory per stream, with and without the key, see [Sizing](/setup/configuration/hoop-sidecar/config-file#sizing).
 

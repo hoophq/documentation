@@ -234,60 +234,18 @@ Measured on one Sidecar (release 1.311.2) with three listeners (postgres, mysql,
 
 Above the last rows, add a replica where the Sidecar is shared, or raise the limits where it runs in the app's pod. Nothing above 500m / 512Mi was measured. To size the Control Plane for a fleet, see [Control Plane sizing](/control-plane/sizing).
 
-**gRPC streams.** Measured at 1 CPU / 1 GiB, on arm64. The lane captured and judged every message (`capture_payload: true`, one rule). Each stream carried 250 MB per direction. "One binary field" is a message with one `bytes` field; "short strings" is a message of string rows of about 190 bytes each.
+**gRPC streams (release 1.361.0+).** Measured on a 1 CPU / 1 GiB Sidecar with `capture_payload: true` and one rule. All `grpc` and `spanner` listeners share one [inspection budget](/setup/configuration/hoop-sidecar/protocols/grpc#the-inspection-budget) (default: 50% of the container memory limit, or `inspection_budget_bytes`).
 
-On release 1.361.0, all `grpc` and `spanner` listeners of a Sidecar share one [inspection budget](/setup/configuration/hoop-sidecar/protocols/grpc#the-inspection-budget): by default 50% of the container memory limit, or `inspection_budget_bytes`. A message that does not fit waits up to 30 s, then the client gets `RESOURCE_EXHAUSTED` with `x-hoop-denied: limit`. The Sidecar also sets its Go memory limit to 90% of the container limit.
-
-| Message size | Peak memory, one stream | Streams that held at 1 GiB, one binary field | Streams that held, short strings | First OOM kill |
-|---|---|---|---|---|
-| 64 KiB | 35–43 MiB | 50 | 50 | Not reached at 50 |
-| 1 MiB | 38–58 MiB | 50 | 50 | Not reached at 50 |
-| 4 MiB | 50–133 MiB | 50 | 50 | Not reached at 50 |
-| 16 MiB | 74–355 MiB | 50, in every direction | 20, in every run | Short strings: 25 streams in some runs, always at 35 and 50 |
-
-- **Above idle, one 16 MiB stream took 3.4–21 times its message size** on 1.361.0: 3.4–8.2 times for one binary field, 8.4–21 times for short strings. On 1.341.1 it took 13.7–47.8 times.
-- **Why short strings still ran out of memory.** The budget counts the bytes of each message. Decoding a message of short strings took about 13.5 times its size, and that memory is outside the budget. The default budget at 1 GiB is about 512 MiB, room for 32 messages of 16 MiB. So with 25 or more streams, the Sidecar could run out of memory before any message had to wait. **An OOM kill ends every stream on the Sidecar.**
-- **For messages of many short fields, set `inspection_budget_bytes: 33554432`** (32 MiB, two messages of 16 MiB) on a 1 GiB Sidecar. With it, all 50 streams of 16 MiB short strings finished in every direction, at a peak of 435–576 MiB and the same throughput as with the default budget. 50 streams of 16 MiB binary fields peaked at 185–223 MiB. Messages wait for space more often: at most 128 wait at one time, and a message that waits 30 s is refused. Tested at 1 GiB with 16 MiB messages only; for another memory limit, 32 MiB per GiB is an estimate. Other shapes, such as `google.protobuf.Struct`, can decode larger and were not tested.
-
-On release 1.341.1, before the budget, each stream held several copies of its current message, and nothing capped the sum over streams:
-
-| Message size | Peak memory, one stream | Concurrent streams that held at 1 GiB | First OOM kill |
+| Message size | Peak memory, 1 stream | Concurrent streams held at 1 GiB (binary) | Concurrent streams held at 1 GiB (short strings) |
 |---|---|---|---|
-| 64 KiB | 35–59 MiB | 50, at 585 MiB or less | Not reached at 50 |
-| 1 MiB | 55–110 MiB | 50, at 970 MiB or less | Not reached at 50 |
-| 4 MiB | 80–272 MiB | 10 to 50, by direction and content | 20 streams of short strings |
-| 16 MiB | 242–785 MiB | 1 to 10, by direction and content | 10 streams; 20 for uploads of one binary field |
+| 64 KiB | 35–43 MiB | 50 | 50 |
+| 1 MiB | 38–58 MiB | 50 | 50 |
+| 4 MiB | 50–133 MiB | 50 | 50 |
+| 16 MiB | 74–355 MiB | 50 | 20 (OOM at 25+) |
 
-A message over 16 MiB that the lane holds for inspection is refused. A lane that does not hold it forwards it: see [The inspection budget](/setup/configuration/hoop-sidecar/protocols/grpc#the-inspection-budget). In this test, every lane held every message:
-
-| Release | Client gets | Session on the Control Plane |
-|---|---|---|
-| 1.341.1 | `INTERNAL`, no `x-hoop-denied` | No denial recorded |
-| 1.350.0 | `INTERNAL`, no `x-hoop-denied` | Not measured |
-| 1.361.0 | `RESOURCE_EXHAUSTED`, `x-hoop-denied: limit` | One denial, a violation under the rule `inspection-limit` |
-
-Throughput is bound by the CPU. One stream, download or upload, in MB/s:
-
-| Message size | One binary field, 1.341.1 | One binary field, 1.361.0 | Short strings, 1.341.1 | Short strings, 1.361.0 |
-|---|---|---|---|---|
-| 64 KiB | 126–129 | 134 | 56–60 | 68–69 |
-| 1 MiB | 331–345 | 418–420 | 80–85 | 122–123 |
-| 4 MiB | 441–455 | 510–558 | 87–88 | 128–129 |
-| 16 MiB | 454–537 | 555–686 | 86–88 | 139–143 |
-
-50 streams at once of 1 MiB messages, one binary field, moved 745–768 MB/s in total on 1.361.0, against 410–427 MB/s on 1.341.1. These runs had a round trip under 1 ms.
-
-**Over a slow hop, a budget caps each call.** With a budget, each call gets a 64 KiB window, so one call moves about 64 KiB per round trip. The cap applies where the Sidecar receives across the slow hop: responses from a distant upstream, or requests from a distant client. Measured on 1.361.0 with one 250 MB stream of 1 MiB messages:
-
-| Round trip of the slow hop | 1.361.0 with a memory limit (budget) | 1.361.0 without a memory limit (no budget) | 1.341.1 |
-|---|---|---|---|
-| 3.5 ms | 17.2–17.4 MB/s (14.4–14.5 s) | 261–412 MB/s | 243–315 MB/s |
-| 14 ms | 4.7 MB/s (53 s) | 69–180 MB/s | 67–239 MB/s |
-
-- The cap is per call: 10 calls at 14 ms moved 46–48 MB/s in total.
-- A container memory limit always gives a budget, and the window has no setting. Run a Sidecar that carries large gRPC streams close to the side it receives them from.
-
-With session events on, a gRPC call stores one event per message plus about 5, each about 11.5 KB in the database. A 250 MB stream in 64 KiB messages made 3,820 events and 44 MB of database growth. In 1 MiB messages it made 243 events and 2.7 MB. The Sidecar's event queue holds 20,000 events or 16 MiB and drops the oldest when full. On 1.341.1, one bidirectional stream of 64 KiB messages lost 20% of its events, and 10 streams lost 51%. On 1.361.0, 10 streams lost 45%.
+- **Messages with many short fields (such as result rows):** Decoded structs sit outside the budget (about 13.5 times wire size), so the default 50% budget can OOM before backpressure engages. Set `inspection_budget_bytes: 33554432` (32 MiB on a 1 GiB Sidecar, or about 32 MiB per GiB as an estimate). With 32 MiB, 50 concurrent 16 MiB streams finished at 435–576 MiB peak. Complex shapes such as `google.protobuf.Struct` can decode larger.
+- **Slow network hops:** With a budget active (always on when a container memory limit is set), each call is capped at about 64 KiB per round trip when receiving across a slow hop (measured 17.3 MB/s at 3.5 ms RTT and 4.7 MB/s at 14 ms RTT). Run the Sidecar close to the sender for large gRPC streams.
+- **Session events:** A gRPC call stores one event per message plus about 5 (about 11.5 KB per event in the database: 44 MB for a 250 MB stream of 64 KiB messages, against 2.7 MB for 1 MiB messages). The Sidecar queues up to 20,000 events or 16 MiB and drops the oldest when full.
 
 <Warning>
 **Upgrading an older Sidecar.** Older Sidecars read an unset `max_conns`, and `0`, as unlimited. After the upgrade, every relay, `grpc`, `spanner` and `ssh` listener without `max_conns` accepts 200 connections. Before you upgrade, set `max_conns` from the table above on each listener that needs more, or `-1` to keep it unlimited.
