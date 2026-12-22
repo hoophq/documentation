@@ -22,7 +22,7 @@ This example needs an organization license for multiple rules, a Control Plane c
 ```yaml config.yaml
 log_level: info
 
-# HOOP_CONTROL_PLANE_URL overrides this. Supply the token separately.
+# HOOP_CONTROL_PLANE_URL overrides this. Pass the token via --token or HOOP_SIDECAR_TOKEN.
 control_plane_url: https://hoop.your-company.com
 
 admin:
@@ -163,7 +163,7 @@ Each listener is one Envoy cluster's worth of traffic with its own enforcement s
 | `protocol` | Choose a [built-in protocol](/core-concepts/sidecar#what-it-can-read) or an `x-` name declared under [`plugins`](#codec-plug-ins). For the [BigQuery Storage API](/setup/configuration/hoop-sidecar/protocols/bigquery), use `grpc`. |
 | `listen` | Bind address or, with `network: unix`, a filesystem path. HTTP also accepts an origin URL. An `mcp` listener can bind outside loopback only with `caller_token`. |
 | `network` | `tcp` (default) or `unix`. See [Transport](#transport). |
-| `upstream` | Backend `host:port`, an [HTTP origin URL](/setup/configuration/hoop-sidecar/protocols/http#reverse-proxy-with-a-url-upstream) or an MCP endpoint URL with its path. Omit for [SSH](/setup/configuration/hoop-sidecar/protocols/ssh), which selects destinations separately, and for [ICA transparent routing or slots](/setup/configuration/hoop-sidecar/protocols/ica#choose-a-routing-mode). |
+| `upstream` | Backend `host:port`, an [HTTP origin URL](/setup/configuration/hoop-sidecar/protocols/http#reverse-proxy-with-a-url-upstream) or an MCP endpoint URL with its path. Omit for [SSH](/setup/configuration/hoop-sidecar/protocols/ssh), which picks destinations per session, and for [ICA transparent routing or slots](/setup/configuration/hoop-sidecar/protocols/ica#choose-a-routing-mode). |
 | `upstream_tls` | Encrypts the hop to the backend. See [Upstream TLS](#upstream-tls). |
 | `mysql_auth_key_file` | RSA private key for MySQL clients that pin the lane's public key and send the encrypted password without requesting a key. Requires a `mysql` lane with `upstream_tls` or a `credentials` pool. See [MySQL RSA authentication](/setup/configuration/hoop-sidecar/protocols/mysql#rsa-authentication-on-the-client-leg). |
 | `downstream_tls` | Terminates the client's TLS at the Sidecar. Valid on `postgres` (in-band SSLRequest), `clickhouse` (TLS on connect), `http` (TLS on connect, `h2` and `http/1.1` by ALPN), `grpc`, `spanner` and `mcp` (TLS on connect, HTTP/1.1) lanes, and on a `mysql` lane with a `credentials` pool. Other protocols refuse it when their exchange cannot be inspected after TLS negotiation. Refused on `ssh`, which negotiates its own transport. |
@@ -383,7 +383,7 @@ A `plugin` block on a listener whose protocol no entry declares fails validation
 | `guardrails.mode` | replace when set | One listener can observe while the others enforce. |
 | `opa` | replace when set | A listener has one decision endpoint. `opa: {}` removes an inherited endpoint. |
 | `mask.rules` | replace when set | Each rule owns an entity or column. `rules: []` disables inherited masking. |
-| `analyzer` | per listener | Set the trigger, risk actions and prompt on the listener. It inherits `send`, `fail_open`, `timeout_sec`, `max_input_bytes`, `max_calls` and `cache` individually from the top level. |
+| `analyzer` | per listener | Set the trigger, risk actions and prompt on the listener. It inherits each of `send`, `fail_open`, `timeout_sec`, `max_input_bytes`, `max_calls` and `cache` from the top level. |
 | `pii`, `audit`, `admin`, `trust`, top-level `analyzer` provider, model and credential | process-wide | These settings are shared, not per-listener overrides. |
 
 Reading the file will not tell you which rules a lane ended up with, because inheritance happens at startup. Ask the running process:
@@ -976,7 +976,7 @@ The free limits are **one guardrail rule and one data masking rule per process**
 
 The analyzer and deprecated `ai_analysis` rules do not count. Use the trigger and `max_calls` to limit model calls. `rule_library` rules do not count either, but [AI-applied rules](/setup/configuration/hoop-sidecar/risk-analysis#ai-applied-guardrails-and-data-masking) require the corresponding license grant.
 
-When a [Control Plane manages licensing](/control-plane/connect-sidecar#the-license), it overrides **all** local sources, even for a Sidecar running its file and even if the organization has no license. Install the organization license before connecting a Sidecar that exceeds the free limits. The Sidecar verifies the signature on the document it receives.
+A [Control Plane license](/control-plane/connect-sidecar#the-license) overrides **all** local sources, even for a Sidecar running its file and even if the organization has no license. Install the organization license before connecting a Sidecar that exceeds the free limits. The Sidecar verifies the signature on the document it receives.
 
 ### Three places carry a license
 
@@ -1452,7 +1452,7 @@ hoop start sidecar --config config.yaml --migrate --migrate-out config-new.yaml
 hoop start sidecar --config config-new.yaml --validate --strict
 ```
 
-The output extension selects YAML or JSON. Standard output uses the input format. Check stderr for settings the migration could not safely move, such as two `ai_analysis` rules on one listener. Resolve those before strict validation. Review the diff: comments and key order are not preserved.
+The output extension selects YAML or JSON. Standard output uses the input format. Check stderr for settings the migration could not move, such as two `ai_analysis` rules on one listener. Resolve those before strict validation. Review the diff: comments and key order are not preserved.
 
 | Deprecated | Replacement | Notes |
 |---|---|---|
@@ -1472,7 +1472,7 @@ The output extension selects YAML or JSON. Standard output uses the input format
 Check these defaults before restarting:
 
 - **A config that never set `enforce` starts denying.** `guardrails.mode` defaults to `enforce`. Run `--validate` first and read the resolved rule count per listener. Set `guardrails.mode: observe` to evaluate rules without denying.
-- **Audit failures deny by default.** Review the [audit settings](#audit), especially if your old configuration omitted `fail_closed`.
+- **Audit failures deny by default.** Review the [audit settings](#audit) if your old configuration omitted `fail_closed`.
 - **PII detection is on by default.** A config that omitted `pii` detected nothing; the same file now enables every supported entity. Detection alone changes no traffic, since masking rewrites only what a `mask` rule names, but `analyzer.send: redacted` now has a detector to work with and `pii` guardrail rules can name any supported type.
 
 `--validate` prints `observing N rule(s), denying none` for a listener in `observe` mode.

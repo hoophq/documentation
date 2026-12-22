@@ -249,7 +249,7 @@ existingConfigMap: my-sidecar-config
 The name is used verbatim, never rewritten with the release prefix. `config` and `existingConfigMap` are mutually exclusive; setting both is refused.
 
 <Note>
-**Standalone Sidecars can reload rules and listeners without a rollout.** The kubelet updates a mounted ConfigMap on its sync interval, typically about a minute. The Sidecar checks the file every ten seconds. Mount the ConfigMap as a volume, as the chart does, not through `subPath`. See [which edits apply in place](/setup/configuration/hoop-sidecar/config-file#editing-the-file-of-a-running-process). Add any new port to the Service separately.
+**Standalone Sidecars can reload rules and listeners without a rollout.** The kubelet updates a mounted ConfigMap on its sync interval, about a minute. The Sidecar checks the file every ten seconds. Mount the ConfigMap as a volume, as the chart does, not through `subPath`. See [which edits apply in place](/setup/configuration/hoop-sidecar/config-file#editing-the-file-of-a-running-process). Add any new port to the Service yourself.
 </Note>
 
 <Warning>
@@ -604,7 +604,7 @@ probe:
   port: 19000
 ```
 
-To connect an existing deployment, keep its `config` or `existingConfigMap` and add the URL and credential. A new Sidecar reports the file and keeps running from disk. Select [Manage in Hoop](/control-plane/connect-sidecar#configuration-ownership) to use the last report as the centrally managed configuration. The two sources never merge.
+To connect an existing deployment, keep its `config` or `existingConfigMap` and add the URL and credential. A new Sidecar reports the file and keeps running from disk. Select [Manage in Hoop](/control-plane/connect-sidecar#configuration-ownership) to use the last report as the managed configuration. The two sources never merge.
 
 <Warning>
 Passing the token with `--set` writes it into the Helm release and your shell history. Put it in a Secret referenced by the pod instead, and keep it out of `values.yaml` committed to a repository.
@@ -631,7 +631,7 @@ With `identity: kubernetes` the chart mounts a projected token whose audience is
 
 ### License
 
-When connected, install the [organization license](/control-plane/connect-sidecar#the-license) in the Control Plane. It overrides local licenses, even when the Sidecar runs from disk. Without a license the Sidecar allows one guardrail and one masking rule per process.
+For a connected Sidecar, install the [organization license](/control-plane/connect-sidecar#the-license) in the Control Plane. It overrides local licenses, even when the Sidecar runs from disk. Without a license the Sidecar allows one guardrail and one masking rule per process.
 
 For a standalone Sidecar, `license` sets `HOOP_LICENSE` to a path or an inline document. To [renew without a restart](/setup/configuration/hoop-sidecar/config-file#changing-the-license-of-a-running-process), mount a Secret as a directory and point `license` at its file. Do not mount it over the config directory or use `subPath`.
 
@@ -891,7 +891,7 @@ There is no startable default. Rather than ship a Deployment that crash-loops, t
 |---|---|
 | No `config`, `existingConfigMap` or `controlPlane.url` | A configuration naming no listeners does not start |
 | Both `config` and `existingConfigMap` | The chart would render a ConfigMap it then does not mount |
-| `controlPlane.url` with no `controlPlane.token`, `controlPlane.identity` or `existingSecret` | Supply a service account or a token, directly or via `HOOP_SIDECAR_TOKEN` in the Secret. |
+| `controlPlane.url` with no `controlPlane.token`, `controlPlane.identity` or `existingSecret` | Supply a service account or a token, inline or via `HOOP_SIDECAR_TOKEN` in the Secret. |
 | `controlPlane.token` and `controlPlane.identity` together, or either without a URL | Use one credential with an explicit URL. |
 | `config.admin.listen` missing or not on 19000 with the default probe settings | The probes would poll a closed port. |
 | A `credentials.secretMounts` entry missing `name`, `secretName` or `mountPath`, or reusing a `name` | The mount would be incomplete, or two volumes would share one name |

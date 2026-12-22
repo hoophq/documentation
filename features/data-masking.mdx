@@ -27,7 +27,7 @@ Most entity types are patterns, and many are checksum-verified, such as credit c
 
 `PERSON`, `LOCATION`, `ORGANIZATION` and `NRP` (nationality, religion or political group) require named entity recognition (NER). Without `pii.ner`, the Sidecar refuses a detection rule that asks for one of these types.
 
-The `-alcatraz` and `-distroless-alcatraz` [Sidecar images](/install/container-images) include the model and ONNX Runtime at the default paths. Enable the model explicitly:
+The `-alcatraz` and `-distroless-alcatraz` [Sidecar images](/install/container-images) include the model and ONNX Runtime at the default paths. Enable the model in your config:
 
 ```yaml config.yaml
 pii:
@@ -80,7 +80,7 @@ pii:                              # optional
   entities: [EMAIL_ADDRESS, US_SSN, CREDIT_CARD, BR_CPF, IBAN_CODE]
 ```
 
-Alternatively, subtract types that match ordinary business data. `pii.ignored` removes them from the default set or from `pii.entities` if supplied. The Sidecar rejects unknown names in either list, an empty set after subtraction, and detection rules that ask for a disabled type.
+Or subtract types that match ordinary business data. `pii.ignored` removes them from the default set or from `pii.entities` if supplied. The Sidecar rejects unknown names in either list, an empty set after subtraction, and detection rules that ask for a disabled type.
 
 ```yaml config.yaml
 pii:
@@ -113,7 +113,7 @@ Both are reported as `US_SSN`. Prefer a `columns` rule for a column you can name
 | Field | Meaning |
 |---|---|
 | `entities` | List of entity types to detect and rewrite. Required unless `columns` is set. Beside `columns`, one optional entity labels the audit record only. |
-| `columns` | Result-set column names or supported field paths to mask outright, compared case-insensitively. |
+| `columns` | Result-set column names or supported field paths to mask outright, matched without regard to case. |
 | `strategy` | `redact`, `mask`, `partial` or `hash`. Empty means `redact`. |
 | `keep_last` | Tail length for `partial`. Default `4`. |
 | `mask_char` | Replacement character for `mask` and `partial`. Default `*`. |

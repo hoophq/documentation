@@ -106,7 +106,7 @@ Principal, session id, tables and statement text are **never** on a metric: they
 | `hoop.sidecar.analyzer.request.duration` | histogram, seconds | `hoop.analyzer`, `hoop.provider`, `hoop.model`, `hoop.analyzer.kind` (`classify`, `decide`), `hoop.outcome` |
 | `hoop.sidecar.analyzer.retries` | counter | `hoop.analyzer`, `hoop.provider`, `hoop.model`, `hoop.analyzer.kind` |
 | `hoop.sidecar.analyzer.statements` | counter | `hoop.analyzer`, `hoop.status`, `hoop.risk_level`, `hoop.action` |
-| `hoop.sidecar.session_events.sent`, `.dropped` | counter | Events sent to the [Control Plane](/control-plane/connect-sidecar#session-events) or dropped locally. Zero when the copy is off. |
+| `hoop.sidecar.session_events.sent`, `.dropped` | counter | Events sent to the [Control Plane](/control-plane/connect-sidecar#session-events) or dropped in process. Zero when the copy is off. |
 | `hoop.sidecar.config.generation` | gauge | reloads applied since start |
 | `hoop.sidecar.control_plane.handshakes` | counter | `hoop.handshake.kind` (`boot`, `heartbeat`), `hoop.outcome`. See [Control Plane handshakes](#control-plane-handshakes) |
 

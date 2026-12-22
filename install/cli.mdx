@@ -89,7 +89,7 @@ import Prerequisites from '/snippets/GettingStartedPrerequisites.mdx';
 
 The same binary also runs the Sidecar directly — an inspecting proxy that decodes the wire protocol between a client and a database or an API, evaluates every statement against policy, records an audit trail, and masks sensitive values in the response.
 
-A client can dial it directly. On [supported listeners](/setup/configuration/hoop-sidecar/config-file#the-client-leg-is-a-different-hop), the Sidecar can terminate client TLS itself:
+A client can dial the listener. On [supported listeners](/setup/configuration/hoop-sidecar/config-file#the-client-leg-is-a-different-hop), the Sidecar can terminate client TLS itself:
 
 <Diagram chart={`
 flowchart LR

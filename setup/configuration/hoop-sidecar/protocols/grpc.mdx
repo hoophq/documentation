@@ -245,7 +245,7 @@ The Sidecar reserves space before reading a message and releases it on forwardin
 | Symptom | Cause and action |
 |---|---|
 | `exceeds ... inspection budget` | One message exceeds the entire budget. Reduce its size or raise the budget within available memory. |
-| `waited 30s` or `messages already wait` | Reduce concurrency. The queue holds one waiter per 256 KiB of budget, with a minimum of 16. A full queue refuses new waiters immediately. |
+| `waited 30s` or `messages already wait` | Reduce concurrency. The queue holds one waiter per 256 KiB of budget, with a minimum of 16. A full queue refuses new waiters at once. |
 | `stalled for 30s` or `did not arrive` | Check the sender and network. After the header, a message must make progress every 30 seconds and finish within 30 seconds plus its size at 64 KiB/s. These deadlines apply even without a budget. |
 
 Budget refusals and client send timeouts have the same status and audit behavior as the wire limit. A stalled or late upstream response instead returns `UNAVAILABLE` without a denial or violation. Look for `grpc upstream response stopped`. Client cancellation ends a pending wait without a violation.

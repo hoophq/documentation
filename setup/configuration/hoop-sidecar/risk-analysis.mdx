@@ -8,7 +8,7 @@ The Sidecar's `analyzer` block classifies client statements with a language mode
 A model call adds latency and can incur a charge. Start with the [cost controls](#the-four-cost-controls).
 
 <Note>
-The Sidecar sends [the configured input](#what-leaves-the-process) to the model provider and applies the verdict locally. A [human approval](#holding-a-statement-for-a-person) also sends the held statement to the Control Plane, or shows it in the terminal on a standalone Sidecar. The [approval agent](#the-approval-agent) uses the model provider without filing an approval request.
+The Sidecar sends [the configured input](#what-leaves-the-process) to the model provider and applies the verdict in process. A [human approval](#holding-a-statement-for-a-person) also sends the held statement to the Control Plane, or shows it in the terminal on a standalone Sidecar. The [approval agent](#the-approval-agent) uses the model provider without filing an approval request.
 </Note>
 
 ---
@@ -101,12 +101,12 @@ An ORM issues the same statement shape thousands of times in one session. Withou
 
     On `postgres`, `mysql`, `mssql`, `oracle`, `clickhouse` and `spanner`, the analyzer skips SQL containing only comments and semicolons, such as a driver's `-- ping`. Executable comments (`/*! ... */`, `/*M! ... */`, `/*T! ... */`) still count as SQL.
 
-    Without a trigger, a plain listener classifies every eligible statement. `--validate` prints a cost warning. On a [gated listener](#the-gate-phase) without a trigger, the analyzer runs only when Rego explicitly requests it.
+    Without a trigger, a plain listener classifies every eligible statement. `--validate` prints a cost warning. On a [gated listener](#the-gate-phase) without a trigger, the analyzer runs only when Rego requests it.
   </Step>
   <Step title="The cache keys on the statement shape">
     The verdict cache is off by default. Set both `cache.size` (maximum entries) and `cache.ttl_sec` (lifetime in seconds) to positive values to enable it. A zero or omitted listener field inherits the top-level value. To cache only some listeners, leave the top-level cache off and enable it on those listeners.
 
-    SQL literals normally share a verdict: `WHERE id = 1` and `WHERE id = 2` have the same shape. A [database resource check](#database-resource-checks) that returns different estimates can separate them. `send: refuse` still checks each statement before a cache lookup.
+    SQL literals share a verdict: `WHERE id = 1` and `WHERE id = 2` have the same shape. A [database resource check](#database-resource-checks) that returns different estimates can separate them. `send: refuse` still checks each statement before a cache lookup.
 
     HTTP uses the method, normalized resource, query names and values, allowlisted headers and captured body. `/users/12345/orders` and `/users/67890/orders` can share an entry, but `?export=all` and `?export=none` cannot. HTTP and gRPC payloads keep their values.
 
@@ -158,7 +158,7 @@ listeners:
 
 For a selected `select`, `insert`, `update` or `delete`, the Sidecar uses the client's connection and permissions before forwarding the statement. It checks up to eight distinct tables or collections. The extra input is at most 2 KiB and can include object names, estimated sizes, indexes and a plan. The Sidecar never asks for `EXPLAIN ANALYZE`.
 
-The check needs room in `max_calls` and `rate_limit` but spends neither. A missing, partial or failed check does not itself deny a statement. The analyzer uses the information available, or just the statement. Use a guardrail, not a model estimate, for a hard restriction.
+The check needs room in `max_calls` and `rate_limit` but spends neither. A missing, partial or failed check does not itself deny a statement. The analyzer uses the information available, or the statement alone. Use a guardrail, not a model estimate, for a hard restriction.
 
 Only the five listeners below perform checks. Other protocols accept the setting but do not query the upstream. The Control Plane serves it only to Sidecars that report `analyzer_resource_check`.
 
@@ -181,7 +181,7 @@ On MySQL and SQL Server a check could change the result of a subsequent diagnost
 The check has a 500 ms deadline, separate from the model timeout. Cancellation can take longer:
 
 - **PostgreSQL:** The check runs in its own read-only transaction with lock and statement timeouts. The Sidecar sends a cancellation on a new connection at the deadline and closes the client connection if the upstream has not finished two seconds later.
-- **MySQL:** The check temporarily sets `lock_wait_timeout` to 1 second, `transaction_read_only` on and `max_execution_time` to 400 ms. It restores them afterward and leaves `@_hoop_chk_*` variables set to `NULL`. If it cannot set the limits, it stops checking that connection. An upstream that does not answer within 2.5 seconds loses the connection.
+- **MySQL:** The check sets `lock_wait_timeout` to 1 second, `transaction_read_only` on and `max_execution_time` to 400 ms. It restores them afterward and leaves `@_hoop_chk_*` variables set to `NULL`. If it cannot set the limits, it stops checking that connection. An upstream that does not answer within 2.5 seconds loses the connection.
 - **SQL Server:** The Sidecar sends an attention at the deadline and drains the reply. A server error other than a lock or timeout stops further checks on that connection.
 - **MongoDB:** The commands share 400 ms of `maxTimeMS`.
 - **ClickHouse:** The Sidecar sends no query settings, so read-only users can run the check. At the deadline it sends a cancellation and drains the reply.
@@ -202,11 +202,11 @@ The cache does not distinguish servers behind one upstream address. Use separate
 
 PostgreSQL can reuse a plan across changes to spacing, ordinary comments, assigned values, `INSERT ... VALUES` and simple comparisons on a single-column unique key. It keeps optimizer hints, ranges and other values that may change estimates. A shared plan can estimate one row even when the new values match none. Views, rewrite rules and statements with eight or more tables retain all literals. Statements over 16 KiB or with ambiguous string escaping use the exact text.
 
-MongoDB plans normally reuse commands of the same shape and value types. Field paths, sorts, projections, limits and regular expressions can change the plan. The Sidecar keeps all values for a hint, collation, view, partial, sparse or wildcard index, eight or more indexes, or eight collections.
+MongoDB plans reuse commands of the same shape and value types. Field paths, sorts, projections, limits and regular expressions can change the plan. The Sidecar keeps all values for a hint, collation, view, partial, sparse or wildcard index, eight or more indexes, or eight collections.
 
 ### Troubleshoot a missing check
 
-Read `metadata.resource_check_status` on the statement's audit event separately from `ai_status`. `ran` and `cached` describe the database check, not whether the Sidecar called the model. For `skipped`, `partial`, `failed` or `cancelled`, check `resource_check_reason`. `resource_check_ms` measures the query when one ran.
+Read `metadata.resource_check_status` on the statement's audit event alongside `ai_status`; they track different steps. `ran` and `cached` describe the database check, not whether the Sidecar called the model. For `skipped`, `partial`, `failed` or `cancelled`, check `resource_check_reason`. `resource_check_ms` measures the query when one ran.
 
 `metadata.resource_check` contains the redacted block. The audit copy omits index definitions that contain more than plain names. Look for `resource check incomplete`, `resource check failed` or `resource check cancelled` in the Sidecar log. Database logs identify check SQL by `/* hoop sidecar resource check */` and MongoDB commands by `comment: "hoop sidecar resource check"`.
 
@@ -953,7 +953,7 @@ The audit record carries `ai_rules`, a JSON list of `{kind, rule | definition, r
 
 #### Where a mask applies
 
-Every mask path fails closed. If the Sidecar cannot isolate the response, it denies the masked statement. If it cannot safely mask the result, it denies the response. An AI mask on undecodable client bytes (`unknown` with `parse_error`) denies the statement on every protocol.
+Every mask path fails closed. If the Sidecar cannot isolate the response, it denies the masked statement. If it cannot mask the result, it denies the response. An AI mask on undecodable client bytes (`unknown` with `parse_error`) denies the statement on every protocol.
 
 | Protocol | A mask applies to | Refused |
 |---|---|---|

@@ -3,7 +3,7 @@ title: "Control Plane"
 description: "Connect a Sidecar, see what it runs and manage configuration and licenses across a fleet."
 ---
 
-A [Sidecar](/core-concepts/sidecar) inspects traffic and applies rules locally. The Control Plane shows what each Sidecar runs, distributes managed configurations and supplies the organization license. Client traffic does not pass through it.
+A [Sidecar](/core-concepts/sidecar) inspects traffic and applies rules in process. The Control Plane shows what each Sidecar runs, distributes managed configurations and supplies the organization license. Client traffic does not pass through it.
 
 <Note>
   The free plan connects one Sidecar to `https://use.hoop.dev`. Running your own Control Plane, managing multiple Sidecars or running standalone with a local license requires [Enterprise](https://hoop.dev/start).
@@ -15,7 +15,7 @@ A [Sidecar](/core-concepts/sidecar) inspects traffic and applies rules locally. 
 
 The Sidecar makes an outbound [handshake](/control-plane/connect-sidecar#the-handshake) at startup and about once a minute after that. It authenticates with a token or a [service account](/setup/configuration/hoop-sidecar/service-accounts). No inbound firewall rule is needed on the Sidecar host.
 
-When a new Sidecar reports a local file, the Control Plane displays the configuration and leaves the file in charge. Select [Manage in Hoop](/control-plane/connect-sidecar#configuration-ownership) to manage it centrally. The next heartbeat delivers the managed document.
+A new Sidecar reports its local file; the Control Plane displays the configuration and leaves the file in charge. Select [Manage in Hoop](/control-plane/connect-sidecar#configuration-ownership) to switch to Control Plane management. The next heartbeat delivers the managed document.
 
 A Sidecar that loses contact keeps serving traffic with the configuration it already holds, so a Control Plane restart is not an outage for the resources behind it. The exception is a listener that holds statements for human approval: it files each held statement with the Control Plane, so while the Control Plane is unreachable, every statement that listener would hold is denied.
 
@@ -43,7 +43,7 @@ Check the version, last check-in and configuration status of each Sidecar. To se
 
 ## When you need one
 
-Choose where to manage the configuration separately from how you license it.
+Configuration ownership and licensing are independent choices.
 
 | | File on disk | Manage in Hoop |
 |---|---|---|

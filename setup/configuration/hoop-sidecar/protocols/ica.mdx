@@ -44,7 +44,7 @@ docker run -d --name hoop-ica \
 curl -i http://127.0.0.1:19000/readyz
 ```
 
-Alternatively, install the matching Linux amd64 bundle on Ubuntu 24.04 or Debian 12. Run these commands in Bash and check that the archive passes checksum verification before installing:
+Or install the matching Linux amd64 bundle on Ubuntu 24.04 or Debian 12. Run these commands in Bash and check that the archive passes checksum verification before installing:
 
 ```bash
 set -eo pipefail
@@ -138,7 +138,7 @@ The audit principal is `ica.tenant_id`, not the user who logs into the VDA. The 
 |---|---|
 | `violation` without a session ID | `gateway_source_policy`: check the actual peer. `original_destination`: check routing and destination limits. `session_admission`: check capacity. |
 | `session_start` then `session_end` | Check duration, frame and OCR batch counts, and the final decision (`release`, `release_uninspected` or EDT `expired`). |
-| `violation` with `rule: block` | The session was blocked instead of ending normally. `denied_count` is 1. |
+| `violation` with `rule: block` | The Sidecar blocked the session before it ended. `denied_count` is 1. |
 | `error` | Check the reported stage and reason. If the audit sink refuses `session_start`, the default fail-closed policy stops the session. |
 
 `metadata.transport` distinguishes `tcp` and `edt-v4` except on refused TCP connections. EDT refusals are grouped by source and stage every ten seconds. `metadata.suppressed` counts grouped datagrams and `metadata.dropped` counts refusal rows that could not be queued.
@@ -167,4 +167,4 @@ diagnostic_recording:
 2. Validate, then stop and restart the process. A separate relay must authorize the same expiry. Check `/readyz` for `inspection_enabled: false` and `diagnostic_recording` metadata.
 3. Start a fresh session. Only one recording runs at a time. The limits shown are defaults: 512 MiB total (maximum 1 GiB), three admissions and 900 seconds per session. TCP probes consume admissions too.
 4. Expiry or a recording limit closes the raw session and restores inspection for new connections. To stop early, restore the saved file and restart. Verify inspected readiness and masking in a new session before resuming launches.
-5. Transfer finalized captures only through the approved private support channel. The Sidecar does not upload or delete them automatically.
+5. Transfer finalized captures only through the approved private support channel. The Sidecar does not upload or delete them.

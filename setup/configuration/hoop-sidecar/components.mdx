@@ -70,7 +70,7 @@ The HTTP codec captures **nothing** by default: no bodies, no headers. A lane th
 | gRPC messages | Method and metadata matching. Some builds can remove configured fields with the proto scrubber. | [Descriptor-based policy](/setup/configuration/hoop-sidecar/protocols/grpc) on requests and responses, plus response value masking. |
 | Deny UX | RBAC/ext_authz drops the connection or returns a bare 403 | the message an operator wrote |
 
-The Sidecar can inspect traffic directly or behind Envoy. When Envoy terminates TLS, keep the plaintext hop to the Sidecar on a [private transport](/setup/configuration/hoop-sidecar/config-file#transport).
+The Sidecar inspects traffic on its own or behind Envoy. When Envoy terminates TLS, keep the plaintext hop to the Sidecar on a [private transport](/setup/configuration/hoop-sidecar/config-file#transport).
 
 ---
 

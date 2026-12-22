@@ -81,7 +81,7 @@ Choose the listener protocol for the traffic the client sends. The guides below 
 | [MongoDB](/setup/configuration/hoop-sidecar/protocols/mongodb) | commands, operations and collections | document fields and cursor batches |
 | [ClickHouse](/setup/configuration/hoop-sidecar/protocols/clickhouse) | native queries, query IDs, operations and tables | typed result columns |
 | [HTTP](/setup/configuration/hoop-sidecar/protocols/http) | method, path, normalized resource, selected headers and optional body | status, selected headers and body |
-| [gRPC](/setup/configuration/hoop-sidecar/protocols/grpc) | methods, request metadata and optionally decoded messages | trailers and supported message fields |
+| [gRPC](/setup/configuration/hoop-sidecar/protocols/grpc) | methods, request metadata and decoded messages | trailers and supported message fields |
 | [Spanner](/setup/configuration/hoop-sidecar/protocols/spanner) | gRPC calls plus SQL in supported query and DDL methods | gRPC responses |
 | [SSH](/setup/configuration/hoop-sidecar/protocols/ssh) | commands, environment variable names and file operations | output can be masked, not replayed |
 | [MCP](/setup/configuration/hoop-sidecar/protocols/mcp) | tool calls, resource reads and prompt requests | catalog entries and maskable result strings |
@@ -142,7 +142,7 @@ Nothing above the transport changes between these. Guardrails, masking and audit
 
 ## Denials the user can read
 
-When the protocol supports a native error, the Sidecar can send the configured denial message to the client. Examples:
+Protocols with native errors carry the configured denial message to the client. Examples:
 
 | Protocol | Frame |
 |---|---|

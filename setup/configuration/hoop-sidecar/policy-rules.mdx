@@ -82,7 +82,7 @@ Reach for it first. It costs nothing, it survives every outage, and it reads the
 
 Rego reads the full set of effects in `input.effects`. If the operation is `unknown`, a local rule also matches the effects the scanner identified. For example, `operations: [delete]` denies `BEGIN DELETE FROM t; END;` even though the scanner cannot classify the entire block. The `operations` scope on other rule types also checks these effects.
 
-An `operation` rule naming `unknown` matches client statements only. It does not deny a response just because the response has no verb.
+An `operation` rule naming `unknown` matches client statements only. It does not deny a response that has no verb.
 
 On an SSH lane the rule reads exactly the same way — `operations: [sftp_write, sftp_remove]` is how a file-transfer connection is made read-only, and it cannot be evaded by how a path is spelled.
 

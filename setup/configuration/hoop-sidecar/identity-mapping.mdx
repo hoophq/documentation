@@ -376,7 +376,7 @@ config:                        # keep identical on each replica before switching
 | cluster eu, namespace `payments-jobs` | `team-payments` |
 | cluster us, namespace `payments-api` | `team-payments` |
 
-What sharing means with **Manage in Hoop**:
+Sharing with **Manage in Hoop**:
 
 | Area | Behaviour |
 |---|---|
@@ -388,7 +388,7 @@ What sharing means with **Manage in Hoop**:
 | Revoking | Deleting the Sidecar or disabling the service account stops configuration updates and new pods for **every** workspace of the team. Running pods keep serving their last configuration. |
 
 <Warning>
-A fully qualified upstream in the managed configuration crosses workspaces. If it names `db.payments-api.svc.cluster.local:5432`, even `payments-jobs` proxies to the database in `payments-api`. Replace it with `db:5432` in Hoop and restart the affected Sidecars to change the upstream.
+A namespace-qualified upstream in the managed configuration crosses workspaces. If it names `db.payments-api.svc.cluster.local:5432`, even `payments-jobs` proxies to the database in `payments-api`. Replace it with `db:5432` in Hoop and restart the affected Sidecars to change the upstream.
 </Warning>
 
 The same applies to Kubernetes identities: replicas, or several Deployments in **one** namespace that use one service account, are one Sidecar.
@@ -608,7 +608,7 @@ A pod that is refused exits with code 1 and prints the subject it presented and 
 |---|---|
 | Two identities at once, for example a Kubernetes **and** a Google service account | Use one. On GKE, Google IAM already ties the two: only Kubernetes service accounts with `roles/iam.workloadIdentityUser` on a Google service account can get its token. |
 | The namespace, cluster or pod in a Sidecar name when the identity is a Google service account | The email is the only input. Give each workspace its own Google service account, or use a Kubernetes identity. |
-| Different centrally managed configurations under one shared identity | Give each workspace its own identity. |
+| Different managed configurations under one shared identity | Give each workspace its own identity. |
 | More than one `*` in a pattern, or placeholders other than `{1}` | One entry per fixed part, as in [Kubernetes SA per Team](#kubernetes-sa-per-team). |
 | One rule shared by several Sidecars | Rules are copied per Sidecar. Change each copy, or use a [Shared Identity](#shared-identity). |
 
