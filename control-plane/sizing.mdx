@@ -40,6 +40,8 @@ The list reads every stored Sidecar with its configuration: 0.7–1.0 s of datab
 
 Each replica opens at most `POSTGRES_MAX_OPEN_CONNS` connections, 50 by default. Keep replicas × the cap below `max_connections` minus the reserved slots. The chart can compute the cap for you: see [Database Connections](/control-plane/deployment/kubernetes#database-connections).
 
+That sum is the steady state. With `RollingUpdate`, a stopping replica keeps its connections for up to 10 seconds beside its replacement, so the connections can reach about twice the sum. Keep twice the sum below `max_connections` minus the reserved slots. `Recreate` never overlaps.
+
 In this test, 3 × 50 = 150 against 497 free slots.
 
 | Release | At rest, 2,600 live Sidecars, mean | Most during a fleet change |
