@@ -108,7 +108,7 @@ listeners:
 |---|---|
 | `from` | Where the schema comes from. `reflection` is the only source, and what an empty value means. |
 | `sha256` | Pins the schema. A schema with another digest is a discovery failure, and the error names both digests. Empty accepts any schema the upstream reports. |
-| `fail_open` | What the lane does while it has no schema. `false`, the default, refuses every RPC. `true` forwards them with method-level inspection only. |
+| `fail_open` | What the lane does while it has no schema. `false`, the default, refuses every RPC. `true` forwards them; with `capture_payload`, each request message is judged by field number under `@raw`, and responses are not rendered. |
 
 **Pin it in production.** The schema now comes from the service the lane polices. A deploy can rename a field out from under a mask rule, or leave a field out of what reflection reports; that field then decodes as unknown (see [Fields outside the schema](#fields-outside-the-schema)): a strict lane refuses every request that sets it, and in a response it does not reach the audit trail. `sha256` stops both: when the service's schema changes, the lane refuses it until you review the change with `-grpc-discover` and update the pin.
 
@@ -117,7 +117,7 @@ listeners:
 | | `fail_open: false` (default) | `fail_open: true` |
 |---|---|---|
 | RPCs | refused with `UNAVAILABLE` and the failure | forwarded to the upstream |
-| Audit trail | an `rpc_refused` activity per RPC, with the method and the reason | method, metadata and status, with `grpc.schema: unavailable` |
+| Audit trail | an `rpc_refused` activity per RPC, with the method and the reason | method, metadata and status, with `grpc.schema: unavailable`; with `capture_payload`, each request message too, with `grpc.rendering: raw` |
 | `pii`, `pattern_match`, AI analysis | nothing reaches the upstream | with `capture_payload`, run on each request message, read by field number under `@raw` (see [Best effort without `strict`](#fields-outside-the-schema)); not on responses |
 | Masking | nothing reaches the upstream | refused at startup with `fail_open: true` |
 
@@ -209,11 +209,11 @@ An internal error while the lane inspects a request or a response refuses that R
 - A request message whose rendering is longer than the limit does not reach the upstream. The client gets `RESOURCE_EXHAUSTED` with `request message larger than the inspection limit of 65536 bytes (grpc.max_payload_bytes)`, and the trailer `x-hoop-denied: policy`.
 - No rule judges the message. The audit trail records a violation under the rule `inspection-limit`, with the same message.
 - On a client stream, the messages before it reach the upstream. It and the messages after it do not.
-- On a bidirectional stream where the upstream already answered, the client gets the same status from release 1.360.0. Before 1.360.0, it got `INTERNAL` without `x-hoop-denied`. The refused message never reaches the upstream in either case.
-- It measures only the messages the lane renders. A message forwarded before the schema loads (`discover.fail_open`), on a method the descriptors do not define, or that the descriptors cannot decode (lenient lane) is not measured.
-- The limit applies to the rendering (protojson, or the field-number JSON of `raw`), not to the wire bytes. Escaped text makes a rendering longer than its message.
+- On a bidirectional stream, the client gets the same status and trailer, also when the upstream already answered. Before release 1.360.0, a client whose upstream had already answered got `INTERNAL` without `x-hoop-denied`. The refused message never reaches the upstream in either case.
+- It measures every message the lane renders. Before the schema loads (`discover.fail_open`), on a method the descriptors do not define, and for a message the descriptors cannot decode (lenient lane), it measures the `@raw` rendering (see [Fields outside the schema](#fields-outside-the-schema)).
+- The limit applies to the rendering (protojson, or the field-number JSON of `raw` and `@raw`), not to the wire bytes. Escaped text makes a rendering longer than its message.
 - `refuse_over_limit` does not refuse responses. The Sidecar judges the first part of an oversized rendering but still enforces the separate 16 MiB message limit.
-- It works with `descriptors`, `raw`, `discover` (once the schema loads) and on [Spanner](/setup/configuration/hoop-sidecar/protocols/spanner) lanes.
+- It works with `descriptors`, `raw`, `discover` and on [Spanner](/setup/configuration/hoop-sidecar/protocols/spanner) lanes.
 
 Startup refuses `refuse_over_limit` without `capture_payload`: without a rendering, no message is measured.
 
@@ -226,7 +226,11 @@ The Sidecar holds individual messages for inspection, not entire streams. The fi
 | Request | `capture_payload` or `strict` |
 | Response | `capture_payload`, `strict` or masking |
 
-The limit does not apply to messages forwarded without inspection, including during fail-open discovery before the schema loads. Without strict mode or masking, an undefined method passes uninspected. With either, the Sidecar refuses the method before contacting the upstream.
+The limit does not apply to messages forwarded without inspection.
+
+On a method the descriptors do not define, strict mode or masking refuses the call before the Sidecar contacts the upstream. Without either, a lane with `capture_payload` holds each request message and judges it under `@raw` (see [Fields outside the schema](#fields-outside-the-schema)), and forwards the responses uninspected, at any size. A lane without `capture_payload` forwards every message of that method uninspected, at any size.
+
+A discovering lane with `fail_open: true` treats every method this way before its schema loads: with `capture_payload`, it holds each request message and no response.
 
 A larger message never reaches its destination. Earlier messages on the stream may have arrived. The client gets `RESOURCE_EXHAUSTED` with `x-hoop-denied: limit` in trailing metadata, even if a bidirectional stream has already returned data.
 
@@ -302,7 +306,7 @@ The rendering is a guess, as in raw mode, and has no field names: a rule written
 
 **What is not refused.** A duplicate map key, a oneof set twice and a non-repeated field sent twice are legal protobuf. Policy sees the last value, the one a compliant backend keeps.
 
-**Streams.** On a client or bidirectional stream, the messages before the refused one reach the upstream; the refused one and those after it do not. One exception: on a bidirectional stream where the upstream already answered, the client gets `INTERNAL` instead of `INVALID_ARGUMENT`. The refused message still never reaches the upstream.
+**Streams.** On a client or bidirectional stream, the messages before the refused one reach the upstream; the refused one and those after it do not. The client gets the refusal status, also on a bidirectional stream where the upstream already answered.
 
 Response messages are not checked: a field outside the schema in a response is forwarded, is not rendered, and is not masked. The responses of a method not in the descriptor set, and a response that does not decode, are not rendered yet.
 
