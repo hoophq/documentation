@@ -7,7 +7,9 @@ These numbers are estimates from one load test, not limits. Use them to pick a f
 
 ## Control Plane by fleet size
 
-3 replicas, each with a limit of 1 CPU / 1 GiB. Session events off. Each row is 10 minutes of steady load.
+3 replicas, each with a limit of 1 CPU / 1 GiB. Each row is 10 minutes of steady load.
+
+Session events were off. No run at these fleet sizes measured sessions per second. For the limit per replica, measured at 3,000 live Sidecars, see [Session events](#session-events).
 
 | Live Sidecars | Stored Sidecars | CPU per replica, mean (max) | Memory per replica, mean (max) | Database CPU | Database connections, max | Handshakes/s |
 |---|---|---|---|---|---|---|
