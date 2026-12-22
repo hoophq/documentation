@@ -258,7 +258,7 @@ On release 1.341.1, before the budget, each stream held several copies of its cu
 | 4 MiB | 80–272 MiB | 10 to 50, by direction and content | 20 streams of short strings |
 | 16 MiB | 242–785 MiB | 1 to 10, by direction and content | 10 streams; 20 for uploads of one binary field |
 
-A message over 16 MiB is always refused:
+A message over 16 MiB that the lane holds for inspection is refused. A lane that does not hold it forwards it: see [The inspection budget](/setup/configuration/hoop-sidecar/protocols/grpc#the-inspection-budget). In this test, every lane held every message:
 
 | Release | Client gets | Session on the Control Plane |
 |---|---|---|
