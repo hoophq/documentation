@@ -534,6 +534,8 @@ resources:
     memory: 512Mi
 ```
 
+For measured sizes with a Sidecar fleet (replicas, CPU, memory, database and pool cap), see [Sizing](/control-plane/sizing).
+
 ### Node Selector
 
 This configuration describes a pod that has a node selector, `disktype: ssd`. This means that the pod will get scheduled on a node that has a `disktype=ssd` label.
@@ -638,6 +640,9 @@ helm template hoopcontrolplane \
 <CardGroup cols={2}>
   <Card title="Connect a Sidecar" icon="link" href="/control-plane/connect-sidecar">
     Issue a token, point a Sidecar at the Control Plane, and confirm it picked up its configuration.
+  </Card>
+  <Card title="Sizing" icon="gauge" href="/control-plane/sizing">
+    Measured replicas, CPU, memory and database for a Sidecar fleet.
   </Card>
   <Card title="Environment Variables" icon="list" href="/control-plane/environment-variables">
     Every variable the service reads.
