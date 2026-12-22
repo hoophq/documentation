@@ -120,7 +120,11 @@ Terraform 1.17.2 with the `hoophq/hoop` provider 0.0.22, parallelism 100, local 
 
 ## Sidecars
 
-Size each Sidecar from [Sidecar sizing](/setup/configuration/hoop-sidecar/config-file#sizing): CPU per request, memory per open session, and memory per gRPC stream by message size. **Set `max_conns` on every listener.** It turns an overload into refused connections instead of an OOM kill and a restart loop. In this test, at 0.01 requests/s per listener, each Sidecar used about 16 MiB and 1.2 mCPU at most.
+Size each Sidecar from [Sidecar sizing](/setup/configuration/hoop-sidecar/config-file#sizing): CPU per request, memory per open session, and memory per gRPC stream by message size. In this test, at 0.01 requests/s per listener, each Sidecar used about 16 MiB and 1.2 mCPU at most.
+
+**Set `max_conns` on every relay, `grpc`, `spanner` and `ssh` listener.** Memory follows open sessions, so without a limit an overload grows memory until an OOM kill and a restart loop. Past the limit, a relay lane refuses a connection at once. A `grpc`, `spanner` or `ssh` lane leaves it in the kernel's accept queue until a connection closes. See [Connection limit](/setup/configuration/hoop-sidecar/config-file#connection-limit).
+
+`max_conns` counts connections, not gRPC calls. One `grpc` or `spanner` connection carries many calls, and the memory of each call grows with its message size. Size those lanes from the gRPC stream table in [Sidecar sizing](/setup/configuration/hoop-sidecar/config-file#sizing) and set the [inspection budget](/setup/configuration/hoop-sidecar/protocols/grpc#the-inspection-budget).
 
 ## Test setup
 
