@@ -76,7 +76,7 @@ docker run --rm \
 ```
 
 <Note>
-If the Control Plane already manages the configuration, omit the mount and set `HOOP_SIDECAR_CONFIG` to an **empty** string. Otherwise, keep the file mounted. A missing file at a configured path stops startup. See [Configuration ownership](/control-plane/connect-sidecar#configuration-ownership).
+If the Control Plane already manages the configuration, omit the mount and set `HOOP_SIDECAR_CONFIG` to an **empty** string. Also unset or clear `HOOP_INSPECT_CONFIG` if an older deployment or chart sets it, because the CLI falls back to `HOOP_INSPECT_CONFIG` when `HOOP_SIDECAR_CONFIG` is empty. Otherwise, keep the file mounted. A missing file at a configured path stops startup. See [Configuration ownership](/control-plane/connect-sidecar#configuration-ownership).
 </Note>
 
 ### Running it with Docker Compose

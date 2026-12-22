@@ -718,14 +718,14 @@ extraVolumeMounts:
 The hop to the database is encrypted and still inspected: the Sidecar is the TLS **client** there, so it decrypts what it reads.
 
 <Warning>
-Mount any Secret holding a **credential** with `defaultMode: 0400`. Kubernetes writes secret files `0644` by default and the Sidecar refuses to read a credential at that mode, naming it:
+Mount any Secret holding a **credential** with `defaultMode: 0400`. Kubernetes writes secret files `0644` by default, and the Sidecar refuses a credential that is writable or executable by group or accessible to other users:
 
 ```
-credential file is readable by group or other:
-/run/secrets/vertex/key.json is 0644, want 0600 or stricter
+credential file is writable or executable by group, or open to other:
+/run/secrets/vertex/key.json is 0644, want 0640 or stricter
 ```
 
-A CA certificate is public and needs no such mode. An analyzer credential does.
+Group read (`0440` or `0640`) is allowed for volumes mounted with `fsGroup`. A CA certificate is public and needs no such mode. An analyzer credential does.
 </Warning>
 
 ### Credential Mounts
