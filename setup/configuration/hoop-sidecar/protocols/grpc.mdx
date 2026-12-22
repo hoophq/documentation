@@ -205,7 +205,7 @@ The listener form turns `raw` on; `string_fields` is set in the config file. Whe
 - A request message whose rendering is longer than the limit does not reach the upstream. The client gets `RESOURCE_EXHAUSTED` with `request message larger than the inspection limit of 65536 bytes (grpc.max_payload_bytes)`, and the trailer `x-hoop-denied: policy`.
 - No rule judges the message. The audit trail records a violation under the rule `inspection-limit`, with the same message.
 - On a client stream, the messages before it reach the upstream. It and the messages after it do not.
-- The same status applies on a bidirectional stream even after the upstream has answered.
+- On a bidirectional stream where the upstream already answered, the client gets the same status from release 1.360.0. Before 1.360.0, it got `INTERNAL` without `x-hoop-denied`. The refused message never reaches the upstream in either case.
 - It measures only the messages the lane renders. A message forwarded before the schema loads (`discover.fail_open`), on a method the descriptors do not define, or that the descriptors cannot decode (lenient lane) is not measured.
 - The limit applies to the rendering (protojson, or the field-number JSON of `raw`), not to the wire bytes. Escaped text makes a rendering longer than its message.
 - `refuse_over_limit` does not refuse responses. The Sidecar judges the first part of an oversized rendering but still enforces the separate 16 MiB message limit.
@@ -228,17 +228,17 @@ A larger message never reaches its destination. Earlier messages on the stream m
 
 Look for `grpc message refused: the lane cannot hold it for inspection` in the logs. The audit trail records the first refusal per call as an `inspection-limit` violation with the direction and reason. Response status rules cannot override it. The session counts as denied and an approval with `spend_approval_on: accepted` stays spent.
 
-### Shared inspection budget
+### The inspection budget
 
-Set `inspection_budget_bytes` at the **top level** to bound the combined bytes of messages held by all gRPC and Spanner listeners in one Sidecar. Restart after changing it.
+From release 1.361.0, all `grpc` and `spanner` listeners in one Sidecar share one inspection budget: the combined bytes of messages they hold at one time. Set `inspection_budget_bytes` at the **top level** of the config file, not per listener. Restart after changing it.
 
 ```yaml config.yaml
 inspection_budget_bytes: 268435456  # 256 MiB
 ```
 
-Omitting the key or setting it to zero uses half the container's cgroup memory limit. Without a container limit there is no aggregate budget. A negative value is invalid. Check the startup log `grpc inspection budget` for `source` (`config`, `cgroup` or `none`), `bytes` and `wait`. If you see `grpc inspection budget not set`, check cgroup access or set an explicit value.
+Omitting the key or setting it to `0` uses 50% of the container's cgroup memory limit. Without a container limit there is no aggregate budget. A negative value is invalid. Check the startup log `grpc inspection budget` for `source` (`config`, `cgroup` or `none`), `bytes` and `wait`. If you see `grpc inspection budget not set`, check cgroup access or set an explicit value.
 
-Leave memory for decoding and network buffers. Decoding many small fields can take ten times the message size or more. With a budget, each client connection allows 100 concurrent calls and each stream has a 64 KiB receive window. Allow about 6.3 MiB per client connection plus 64 KiB per upstream call. The window can limit throughput to about 64 KiB per round trip per stream.
+Leave memory for decoding and network buffers. Decoding many short fields (such as result rows) can take 10 or more times the wire size outside the budget. For a 1 GiB Sidecar carrying short-field messages, set `inspection_budget_bytes: 33554432` (32 MiB), which caps waiting messages at 128 and refuses additional waiters at once. With a budget active (always on when a container memory limit is set), each client connection allows 100 concurrent calls and each call gets a fixed 64 KiB receive window, capping throughput to about 64 KiB per round trip across a slow hop. Allow about 6.3 MiB per client connection plus 64 KiB per upstream call. For measured memory per stream, see [Sizing](/setup/configuration/hoop-sidecar/config-file#sizing).
 
 The Sidecar reserves space before reading a message and releases it on forwarding or call completion. While waiting, HTTP/2 flow control slows the sender. Requests for space are served in order, so one large message can delay smaller ones.
 

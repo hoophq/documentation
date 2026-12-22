@@ -138,11 +138,11 @@ Every lane enforces, and a `mask` block carrying rules masks. Neither is a secon
 | `analyzer` | The AI risk classifier: the provider, the model, the credential, and the defaults every listener inherits. Each listener carries its own `analyzer` block beside `guardrails`. See [Risk Analysis](/setup/configuration/hoop-sidecar/risk-analysis). |
 | `rule_library` | Guardrail and masking rules that run only when the AI analyzer applies one to a statement. Needs an Enterprise license. See [AI-applied Guardrails and Data Masking](/setup/configuration/hoop-sidecar/risk-analysis#ai-applied-guardrails-and-data-masking). |
 | `credentials` | Configures the [credential sources](/setup/configuration/hoop-sidecar/credential-injection#sources) available to listener pools at startup. Includes files, Vault, Google Cloud, client certificates, SPIFFE, Envoy SDS and Kerberos. |
-| `inspection_budget_bytes` | Shared message budget for all gRPC and Spanner listeners. See [sizing and timeouts](/setup/configuration/hoop-sidecar/protocols/grpc#shared-inspection-budget). |
 | `ica` | Shared [Citrix runtime and capacity](/setup/configuration/hoop-sidecar/protocols/ica#verify-inspection-and-capacity). Configure the VDA and routing mode on the listener. |
 | `trust` | Extra CA certificates added to the host trust store for outbound TLS. See [Adding a CA to the trust store](#adding-a-ca-to-the-trust-store). |
 | `mcp` | An MCP server that tells agents the status of this Sidecar's approval requests. Needs a Control Plane. See [Approval Status for Agents](/setup/configuration/hoop-sidecar/agent-approvals#the-mcp-server). |
 | `plugins` | Codec plug-ins: WebAssembly modules that decode a protocol this build does not ship. A listener names a plug-in's protocol the way it names `postgres`. See [Codec plug-ins](#codec-plug-ins). |
+| `inspection_budget_bytes` | From release 1.361.0. The bytes all `grpc` and `spanner` listeners hold for inspection at one time. Default: 50% of the container memory limit. See [The inspection budget](/setup/configuration/hoop-sidecar/protocols/grpc#the-inspection-budget). |
 | `listeners` | One entry per upstream. |
 
 Keys starting `x-` are dropped before validation, so a YAML anchor block does not need a matching config field. See [sharing rules between lanes](#sharing-a-rule-block-between-lanes).
@@ -224,7 +224,7 @@ The limit protects memory. Memory follows open sessions, so without a limit an o
 
 #### Sizing
 
-Measured on one Sidecar with three listeners (postgres, mysql, http), small statements and bodies, and a model at about 0.8 s:
+Measured on one Sidecar (release 1.311.2) with three listeners (postgres, mysql, http), small statements and bodies, and a model at about 0.8 s:
 
 - **CPU:** 0.6 mCPU per request per second with the analyzer off; 1.6 mCPU per model call per second with it on. Keep it under 70% of the limit.
 - **Memory:** 20 MiB, plus 0.07 MiB per session that never ran a statement, plus 0.25 MiB per session that did. Keep it under two thirds of the limit: the Go heap grows past its live size between collections.
@@ -237,7 +237,20 @@ Measured on one Sidecar with three listeners (postgres, mysql, http), small stat
 | Analyzer on, ≤ 100 model calls/s, ≤ 500 open sessions | 200m / 500m | 128Mi / 256Mi | 200 |
 | Analyzer on, ≤ 200 model calls/s, ≤ 1,200 open sessions | 350m / 500m | 256Mi / 512Mi | 400 |
 
-Above the last rows, add a replica where the Sidecar is shared, or raise the limits where it runs in the app's pod. Nothing above 500m / 512Mi was measured.
+Above the last rows, add a replica where the Sidecar is shared, or raise the limits where it runs in the app's pod. Nothing above 500m / 512Mi was measured. To size the Control Plane for a fleet, see [Control Plane sizing](/control-plane/sizing).
+
+**gRPC streams (release 1.361.0+).** Measured on a 1 CPU / 1 GiB Sidecar with `capture_payload: true` and one rule. All `grpc` and `spanner` listeners share one [inspection budget](/setup/configuration/hoop-sidecar/protocols/grpc#the-inspection-budget) (default: 50% of the container memory limit, or `inspection_budget_bytes`).
+
+| Message size | Peak memory, 1 stream | Concurrent streams held at 1 GiB (binary) | Concurrent streams held at 1 GiB (short strings) |
+|---|---|---|---|
+| 64 KiB | 35–43 MiB | 50 | 50 |
+| 1 MiB | 38–58 MiB | 50 | 50 |
+| 4 MiB | 50–133 MiB | 50 | 50 |
+| 16 MiB | 74–355 MiB | 50 | 20 (OOM at 25+) |
+
+- **Messages with many short fields (such as result rows):** Decoded structs sit outside the budget (about 13.5 times wire size), so the default 50% budget can OOM before backpressure engages. Set `inspection_budget_bytes: 33554432` (32 MiB on a 1 GiB Sidecar, or about 32 MiB per GiB as an estimate). With 32 MiB, 50 concurrent 16 MiB streams finished at 435–576 MiB peak. Complex shapes such as `google.protobuf.Struct` can decode larger.
+- **Slow network hops:** With a budget active (always on when a container memory limit is set), each call is capped at about 64 KiB per round trip when receiving across a slow hop (measured 17.3 MB/s at 3.5 ms RTT and 4.7 MB/s at 14 ms RTT). Run the Sidecar close to the sender for large gRPC streams.
+- **Session events:** A gRPC call stores one event per message plus about 5 (about 11.5 KB per event in the database: 44 MB for a 250 MB stream of 64 KiB messages, against 2.7 MB for 1 MiB messages). The Sidecar queues up to 20,000 events or 16 MiB and drops the oldest when full.
 
 In a container, the Sidecar sets the Go memory limit to 90% of the smallest visible cgroup memory limit, including parent cgroups. It leaves the limit alone if you set `GOMEMLIMIT` or if no cgroup limit is visible.
 
