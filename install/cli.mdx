@@ -256,9 +256,9 @@ On a terminal, the Sidecar shows a dashboard. When it runs standalone from its c
 
 - Each change runs the check the boot runs, TLS files included. The first problem shows under the text with its line, and that line is marked with `✕`.
 - The check runs in a process of its own, so a text that takes too much memory cannot stop the Sidecar. The check needs 16 MiB free under the Sidecar's memory limit. Without them the editor says so and saves nothing. The editor opens a regular file of up to 1 MiB.
-- `ctrl+s` with a problem writes nothing and says `Not saved, nothing written`. `esc` stops a save that still waits for its check.
+- `ctrl+s` with a problem writes nothing and says `Not saved, nothing written`. `esc` stops a save that has not replaced the file yet.
 - `ctrl+s` with no problem replaces the file in one rename. The Sidecar applies it as it applies any edit to the file, within ten seconds, and the editor shows the log line: `config file configuration applied`, or `restart to apply it`. See [Editing the file of a running process](/setup/configuration/hoop-sidecar/config-file#editing-the-file-of-a-running-process).
-- A file the Sidecar cannot write, such as one on a read-only mount, gets the text beside it as `config.yaml.new`, and the editor names that path. If that write fails too, nothing is written and the text stays in the editor.
+- A file the Sidecar cannot write, such as one on a read-only mount, gets the text beside it as `config.yaml.new`, and the editor names that path. A `config.yaml.new` that holds another draft is kept: move it away and save again. If that write fails too, nothing is written and the text stays in the editor.
 - A file that changed on disk after you opened it is not written over. The editor shows both versions: `ctrl+r` reloads the file and drops your edits, `esc` goes back to them.
 - `esc` with unsaved edits asks before it drops them.
 
