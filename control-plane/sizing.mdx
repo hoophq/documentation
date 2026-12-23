@@ -3,13 +3,13 @@ title: "Sizing"
 description: "Starting estimates for Control Plane replicas, CPU, memory, database and telemetry as a Sidecar fleet grows."
 ---
 
-These numbers are estimates from load tests (releases 1.341.1 to 1.361.0), not hard limits. Pick a starting size here, then tune from your own [telemetry](/control-plane/telemetry).
+These numbers are estimates from load tests (releases 1.341.1 to 1.371.0), not hard limits. Pick a starting size here, then tune from your own [telemetry](/control-plane/telemetry).
 
 ## Control Plane by fleet size
 
 3 replicas (1 CPU / 1 GiB limit each), 4-vCPU / 16 GB PostgreSQL 16 database. Each live Sidecar sends about one handshake per minute.
 
-Session events were off, and no run at these fleet sizes measured sessions per second. For the session rate per replica, measured at 3,000 live Sidecars, see [Session events](#session-events).
+Session events were off in this table. For sessions per second at the same fleet sizes, see [Session events](#session-events).
 
 | Live Sidecars | Stored Sidecars | CPU / replica, mean (max) | Memory / replica, mean (max) | Database CPU | Handshakes/s |
 |---|---|---|---|---|---|
@@ -30,10 +30,19 @@ Each replica opens up to `POSTGRES_MAX_OPEN_CONNS` connections (default `50`). T
 
 ## Session events
 
-Measured with 3,000 live Sidecars on 3 × 1 CPU replicas and a 4-vCPU database:
+3 replicas (1 CPU / 1 GiB limit each), 4-vCPU database, release 1.371.0, session events on. The offered rate doubled every 5 minutes from 90 requests/s, until stored sessions grew less than 15% in a step (1,440 or 2,880 requests/s).
 
-- **Throughput ceiling:** About 250–300 stored sessions/s in total (about 83–100 per replica). Above that, both the Control Plane and the 4-vCPU database saturate on CPU. Memory stayed at 146 MiB or less per replica, with no restarts or dropped events.
-- **Database growth:** About 3 KB per session (about 650 MB/hour at 62 sessions/s).
+| Live Sidecars | Without shedding (highest measured rate) | At the CPU limit (highest rate) |
+|---|---|---|
+| 1,000 | 129 stored sessions/s (43 per replica), 1,878 events/s. Replicas 83%, database 47% | 119 sessions/s, 3,671 events/s, 1% of event batches shed. Database 70% |
+| 2,600 | 158 stored sessions/s (53 per replica), 1,059 events/s. Replicas 71%, database 45% | 270 sessions/s, 3,308 events/s, 35% shed. Database 92% |
+| 5,000 | 177 stored sessions/s (59 per replica), 1,069 events/s. Replicas 77%, database 53% | 399 sessions/s, 4,640 events/s, 45% shed. Database 96% |
+
+- **Size on events, not sessions:** A session costs its events: its statements and output. These sessions had 5–15 events below the limit. Without shedding, each 1-CPU replica held about 350 events/s at 2,600 and 5,000 live Sidecars, and 626 at 1,000; the next rate, twice as high, shed batches.
+- **Past the limit:** Replicas answer some event batches with `503`. Sidecars send them again, so events arrive late; the sampled Sidecars dropped none. The backlog cleared 3–12 minutes after the load stopped. Handshake p99 rose to 0.25 s at 2,600 and 1.8 s at 5,000 live Sidecars. Add database CPU together with replicas: the 4-vCPU database reached 92–96% at 2,600 and 5,000 live Sidecars, with 104–137 database connections.
+- **Release 1.341.1:** At 2,600 live Sidecars, stored sessions per second were within 3% of 1.371.0 at every rate up to the CPU limit.
+- **Memory:** 174 MiB or less per replica, with no restarts.
+- **Database growth:** About 3.6–4.5 KB per stored session.
 - **gRPC listeners:** Store one event per message; see [Sidecar sizing](/setup/configuration/hoop-sidecar/config-file#sizing).
 
 ## Telemetry
@@ -47,6 +56,7 @@ With 3 listeners per Sidecar exporting every 60 s:
 
 - **Use release 1.360.1 or newer:** Eliminates organization-level lock contention during bulk Sidecar creations. On 1.361.0, server request times stayed under 10 s even when client-side Terraform operations waited over 30 s.
 - **Size the Terraform runner:** Give the runner at least 4 CPU; it saturates before the Control Plane at high parallelism.
+- **One listener to the whole fleet:** Adding one listener to 2,600 live Sidecars with `-parallelism=100` reached every Sidecar in about 12 minutes (752 s on 1.341.1, 728 s on 1.361.0).
 - **Watch state writes and listener count:** With local state, `-parallelism=100` barely beats `-parallelism=10` because Terraform rewrites state after every resource. Apply rate also drops as listener count grows (about 3.5 Sidecars/s at 3 listeners against about 1/s at 48).
 
 ## Start-up and upgrades
@@ -54,7 +64,7 @@ With 3 listeners per Sidecar exporting every 60 s:
 On a 1.6–6 GB database (6,000 Sidecars, 153,000 connections, 1.7–2.9 M sessions):
 
 - **Boot and rolling restarts:** Individual replicas reached ready in 7–24 s. A 3-replica rolling restart finished in 35 s, and all Sidecars re-handshaked within 120 s.
-- **Offline status window:** After a Control Plane pod starts, live connections appear offline for 1–1.5 minutes until each Sidecar sends its next handshake.
+- **Offline status window (before 1.348.4):** After a Control Plane pod started, live Sidecar connections appeared offline for 1–1.5 minutes, until each Sidecar sent its next handshake. Release 1.348.4 keeps them online.
 - **Migrations:** Schema migrations on large session tables can pause session writes while they run (measured 5–14 s).
 
 ## Sidecars
