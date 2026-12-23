@@ -41,7 +41,7 @@ The first handshake reports the file as `local_configuration`, without `control_
 | Control Plane state | Where to edit |
 |---|---|
 | No configuration stored, Sidecar reports a file | Edit the **file**. The Control Plane returns `load_from_disk: true` and displays the running configuration. Keep the file mounted on every replica. |
-| Managed configuration | Edit in **Hoop**. The Control Plane sends the entire document. The Sidecar ignores local listeners and warns at startup. You can omit `--config` when you pass the URL and credential via flags or environment variables. |
+| Managed configuration | Edit in **Hoop**, with the forms on the Sidecar page or [as YAML](#edit-the-configuration-as-yaml). The Control Plane sends the entire document. The Sidecar ignores local listeners and warns at startup. You can omit `--config` when you pass the URL and credential via flags or environment variables. |
 
 In disk mode, restart after a file edit so the Sidecar reads and reports the new file. Check for `the control plane delegates the configuration to the local file` in the startup log. The ten-second file watcher and `SIGHUP` configuration reload apply only to standalone Sidecars.
 
@@ -425,6 +425,44 @@ If a listener's engine misses its ten-second bind deadline, the Sidecar does not
 A failed heartbeat changes nothing. The Sidecar keeps serving the configuration and the license it last received.
 
 Approval requests do not ride on the heartbeat. A level that holds statements for a person ([`require_approval`](/setup/configuration/hoop-sidecar/risk-analysis#holding-a-statement-for-a-person)) calls the Control Plane once per held statement, and denies the statement when that call fails. A level the approval agent decides calls nothing.
+
+---
+
+## Edit the configuration as YAML
+
+You can edit the configuration of a Sidecar the Control Plane manages as text. In the web app, click **Sidecars**, open the Sidecar, then click **Edit as YAML**. The button is not shown for a Sidecar that runs its own config file.
+
+The page shows the configuration as YAML, in the shape of the [config file](/setup/configuration/hoop-sidecar/config-file). When you stop typing for half a second, the Control Plane checks the text with the checks a save runs. The check stores nothing. Each problem shows on its line:
+
+- A YAML syntax error shows on the line the parser names.
+- An unknown key shows on the first line that sets it.
+- A problem of one listener shows on the `name:` line of that listener.
+- Any other problem shows above the text.
+
+**Save and apply** stays off while there is a problem. A save runs the checks the forms on the Sidecar page run, and the checks in the limits below. A listener you add gets its protocol's defaults. The Sidecar applies the change at its next heartbeat (see [Staying in sync](#staying-in-sync)). If the Control Plane refuses a save, the page shows the problems and keeps your text.
+
+The rules Hoop adds to each listener (defaults, guardrails, data masking and AI Analyzer rules) show beside the text, with a link to each rule. They are not in the YAML. Edit them on their pages.
+
+Know these limits:
+
+- Only admins can open the page.
+- The Control Plane keeps the configuration as data, not as text. Comments and anchors are not kept: a block that an anchor repeats is written out each time. **Download YAML** gives the text in the editor. Before you change it, that is the stored configuration, and the dialog says it has no comments and no anchors. After you change it, the file holds your unsaved text, and the dialog says so.
+- A top-level key that starts with `x-` is dropped, as the Sidecar drops it from its file.
+- The text holds one YAML document. A save is refused when a `---` line starts a second document, because the Sidecar reads only the first.
+- The text cannot hold a NUL character, such as a `"\0"` escape: Hoop cannot store it, so the editor shows it as a problem.
+- Required rules set through the API (`required_rules`) are not in the text. A save keeps them. A listener you remove or rename in the text drops its required rules, as a save from the forms does.
+- A listener runs the mask rules bound to it in place of its own. So a save is refused when:
+  - the text gives that listener its own mask rules, `rules: []` or `enabled: false`: they would never run;
+  - a top-level mask rule masks an entity that a rule bound to a listener already masks: the problem shows on that listener's line;
+  - no listener would run the top-level `mask` block because of bound rules: each listener that would inherit it has bound mask rules, and the others have their own mask blocks. A top-level block that every listener replaces with its own block, with no bound rules, is saved as written.
+
+  Remove the rule or the block from the text, or unbind the rule.
+- On the free plan, a Sidecar runs one guardrail rule and one data masking rule, and the rules Hoop adds count, defaults included. When a bound rule takes the room, a save that adds a rule is refused on the line of the listener the bound rule sits on: unbind that rule on its page, or remove a rule from the text. When the text alone has more rules than the plan allows, the problem shows above the text.
+- Guardrails add up: `guardrails: {rules: []}` on a listener does not turn off the guardrails bound to it. Unbind them on their pages.
+- The Control Plane cannot read files on the Sidecar's host. A TLS certificate that is not mounted passes the check. The Sidecar then refuses the change at its heartbeat and keeps its last rules, and the Sidecar page shows `Refused` with the error.
+- If someone else saves the configuration after you opened the page, your save is refused. Click **Load the new version** and make your change again.
+- The text can be 1 MiB at most.
+- The editor is behind `experimental.sidecar_config_editor` in **Settings > Experimental**. It is on by default. When it is off, the Sidecar page has its forms only.
 
 ---
 
