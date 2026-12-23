@@ -1335,6 +1335,8 @@ In disk mode the Sidecar runs the file under the Control Plane's license, never 
 
 When the Control Plane manages the configuration, the Sidecar ignores its file and `SIGHUP`, and logs `SIGHUP ignored: the control plane owns the configuration`. Edit in Hoop instead. The [heartbeat](/control-plane/connect-sidecar#staying-in-sync) applies changes under the same restart rules.
 
+On a terminal, a standalone Sidecar's dashboard edits the file for you and saves it only when it passes the boot check. See [Edit the config while it runs](/install/cli#edit-the-config-while-it-runs).
+
 ---
 
 ## Validate before you deploy

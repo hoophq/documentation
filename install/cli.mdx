@@ -260,6 +260,20 @@ curl -s localhost:19000/healthz     # ok
 curl -s localhost:19002/config | python3 -m json.tool
 ```
 
+### Edit the config while it runs
+
+On a terminal, the Sidecar shows a dashboard. When it runs standalone from its config file, with a license and no Control Plane, the dashboard's key line offers `e edit config`. Press `e` to edit `config.yaml` with its comments and anchors as you wrote them. The Sidecar keeps serving while you edit. `e edit config` needs Sidecar 1.378.0 or later.
+
+- Each change runs the check the boot runs on this machine, with the files the config names: certificates, CAs and the audit file. The first problem shows under the text with its line, and that line is marked with `✕`.
+- The check runs in a process of its own, so a text that takes too much memory cannot stop the Sidecar. The check needs 16 MiB free under the Sidecar's memory limit. Without them the editor says so and saves nothing. The editor opens a regular file of up to 1 MiB.
+- `ctrl+s` with a problem writes nothing and says `Not saved, nothing written`. `esc` stops a save that has not replaced the file yet.
+- `ctrl+s` with no problem replaces the file in one rename. The Sidecar applies it as it applies any edit to the file, within ten seconds, and the editor shows the log line: `config file configuration applied`, or `restart to apply it`. See [Editing the file of a running process](/setup/configuration/hoop-sidecar/config-file#editing-the-file-of-a-running-process).
+- A file the Sidecar cannot write, such as one on a read-only mount, gets the text beside it as `config.yaml.new`, and the editor names that path. A `config.yaml.new` that holds another draft is kept: move it away and save again. If that write fails too, nothing is written and the text stays in the editor.
+- A file that changed on disk after you opened it is not written over. The editor shows both versions: `ctrl+r` reloads the file and drops your edits, `esc` goes back to them.
+- `esc` with unsaved edits asks before it drops them.
+
+A run that logged in or that connects to a Control Plane has no `e` key. The free plan logs in, so its dashboard has no `e` key. When that run uses its own file (the Control Plane answers `load_from_disk: true`), edit the file in any editor: Sidecar 1.377.0 or later applies the edit within ten seconds, as [Editing the file of a running process](/setup/configuration/hoop-sidecar/config-file#editing-the-file-of-a-running-process) describes. `--log-format text` or `json` writes plain logs and shows no dashboard.
+
 ---
 
 ## Step 4: Watch it work
