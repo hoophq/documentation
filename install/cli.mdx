@@ -261,7 +261,7 @@ level=INFO msg="config edit page listening" listen=127.0.0.1:9094 url="http://12
 | `--edit-listen` | `127.0.0.1:9094` | The host:port of the page. Needs `--edit`. |
 
 - **The link is the way in.** The log prints it once. Its token is 32 random bytes, new at each start and valid until the process stops. A request without it gets `401` and reads and writes nothing.
-- **The page checks what only this host can check.** While you type, it runs the `--validate` check on the text, reads each TLS file the config names, and dials each upstream with a 2 s limit. A TLS file the host cannot read blocks the save.
+- **The page checks what only this host can check.** While you type, it runs the `--validate` check on the text, reads each TLS file the config names, and dials each upstream with a 2 s limit. A TLS file the host cannot read blocks the save. So does what the next start on this host would refuse: a port that does not exist, a TLS file with no usable certificate, an audit folder that is not there, or a `control_plane_url` key.
 - **Save writes and reloads.** The file is replaced in one rename, with its mode and owner kept, and re-read as `SIGHUP` does: applied in place, `restart to apply it`, or the running config kept, with the reason.
 - **A file it cannot write is not changed.** For a read-only mount or a ConfigMap, the page shows the diff and offers the new file as a download, to apply where the file comes from.
 - **A file that changed on disk is not overwritten.** If the file changed after the page read it, the save is refused and the page shows the diff.
