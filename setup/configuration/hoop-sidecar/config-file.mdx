@@ -1292,7 +1292,9 @@ listeners:
 
 ## Editing the file of a running process
 
-A **standalone** Sidecar checks its config file every ten seconds and reads it again when the size or modification time changes. Force a read even if the bytes did not change with `kill -HUP <pid>` or `docker kill -s HUP <container>`. This also rereads a [local license file](#changing-the-license-of-a-running-process).
+A Sidecar that runs its own config file checks it every ten seconds and reads it again when the size or modification time changes. Force a read even if the bytes did not change with `kill -HUP <pid>` or `docker kill -s HUP <container>`. This also rereads a [local license file](#changing-the-license-of-a-running-process).
+
+A standalone Sidecar runs its own file. So does a Sidecar connected to a Control Plane in [disk mode](/control-plane/connect-sidecar#configuration-ownership), such as the free plan's logged-in run. In disk mode the file watch and `SIGHUP` need Sidecar 1.377.0 or later. An older Sidecar in disk mode reads its file only when it starts.
 
 On Kubernetes, mount a ConfigMap as a directory, not through `subPath`. Allow for the kubelet's sync interval before the Sidecar sees the new file. See [Using an existing ConfigMap](/install/kubernetes#using-an-existing-configmap).
 
@@ -1309,6 +1311,7 @@ On Kubernetes, mount a ConfigMap as a directory, not through `subPath`. Allow fo
 | listeners that share one `name` added or changed | keeps serving what it had | `restart to apply it`, naming the listener |
 | `audit`, `admin`, `log_level`, top-level `analyzer`, `plugins`, `trust` or `openshell` | keeps serving what it had | `restart to apply it` |
 | adding `control_plane_url` | keeps running standalone | `restart to connect to it` |
+| in disk mode, a change to `license` or `control_plane_url` | applies the rest of the edit and keeps the Control Plane and its license | `restart to apply it`, naming the key |
 
 The other listeners keep their sockets and their connections through an add or a delete. Every lane kind but `ica` starts this way and every lane kind stops this way, unix sockets included: the Sidecar binds the path on add and unlinks it on delete.
 
@@ -1324,7 +1327,9 @@ The Sidecar tries the same file again on each tick and logs the warning once, so
 
 Unnamed listeners are keyed by position (`listener[0]`, `listener[1]`), so inserting one would rename the ones after it; name every listener before you add or delete one on a running process.
 
-With a Control Plane, `SIGHUP` does not reload the configuration. The [heartbeat](/control-plane/connect-sidecar#staying-in-sync) applies changes under the same restart rules. In [disk mode](/control-plane/connect-sidecar#configuration-ownership), restart after editing the file to ensure the Sidecar reads and reports it. In managed mode, edit in Hoop instead.
+In disk mode the Sidecar runs the file under the Control Plane's license, never the file's `license` key. After an edit applies, it checks in at once, so the Sidecar page shows the new file within seconds.
+
+When the Control Plane manages the configuration, the Sidecar ignores its file and `SIGHUP`, and logs `SIGHUP ignored: the control plane owns the configuration`. Edit in Hoop instead. The [heartbeat](/control-plane/connect-sidecar#staying-in-sync) applies changes under the same restart rules.
 
 ---
 

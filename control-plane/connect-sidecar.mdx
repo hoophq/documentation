@@ -43,9 +43,9 @@ The first handshake reports the file as `local_configuration`, without `control_
 | No configuration stored, Sidecar reports a file | Edit the **file**. The Control Plane returns `load_from_disk: true` and displays the running configuration. Keep the file mounted on every replica. |
 | Managed configuration | Edit in **Hoop**. The Control Plane sends the entire document. The Sidecar ignores local listeners and warns at startup. You can omit `--config` when you pass the URL and credential via flags or environment variables. |
 
-In disk mode, restart after a file edit so the Sidecar reads and reports the new file. Check for `the control plane delegates the configuration to the local file` in the startup log. The ten-second file watcher and `SIGHUP` configuration reload apply only to standalone Sidecars.
+In disk mode, Sidecar 1.377.0 or later applies a file edit within ten seconds, or at once on `SIGHUP`, with no restart, and reports the new file to the Control Plane right after. A change to the file's `license` or `control_plane_url` key still needs a restart. See [Editing the file of a running process](/setup/configuration/hoop-sidecar/config-file#editing-the-file-of-a-running-process). An older Sidecar reads its file only when it starts: restart it after an edit. Check for `the control plane delegates the configuration to the local file` in the startup log.
 
-To switch from the file to central management, check the reported configuration, then select **Manage in Hoop** on the Sidecar page. The Control Plane adopts the last report and sends it on the next heartbeat. See [Switch configuration source](#switch-configuration-source) for the API and how to switch back.
+To switch from the file to central management, check the reported configuration, then select **Manage in Hoop** on the Sidecar page. An edit saved in the last ten seconds may not be in that report yet. The Control Plane adopts the last report and sends it on the next heartbeat. See [Switch configuration source](#switch-configuration-source) for the API and how to switch back.
 
 With an older Sidecar or Control Plane that does not support file reports, an empty configuration can return `412`. The Sidecar imports its file once with `PUT /api/sidecars/configuration`, then uses the configuration from the Control Plane.
 
