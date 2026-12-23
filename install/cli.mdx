@@ -264,6 +264,8 @@ level=INFO msg="config edit page listening" listen=127.0.0.1:9094 url="http://12
 - **The page checks what only this host can check.** While you type, it runs the `--validate` check on the text, reads each TLS file the config names, and dials each upstream with a 2 s limit. A TLS file the host cannot read blocks the save.
 - **Save writes and reloads.** The file is replaced in one rename, with its mode and owner kept, and re-read as `SIGHUP` does: applied in place, `restart to apply it`, or the running config kept, with the reason.
 - **A file it cannot write is not changed.** For a read-only mount or a ConfigMap, the page shows the diff and offers the new file as a download, to apply where the file comes from.
+- **A file that changed on disk is not overwritten.** If the file changed after the page read it, the save is refused and the page shows the diff.
+- **A lost answer is not a verdict.** If the answer to a save does not arrive (a port-forward that drops, a proxy error, no answer in 30 s), the page asks the Sidecar what became of that save and shows the real outcome. The Sidecar remembers the last 4096 saves while it runs, and a browser that sends a save again does not run it twice.
 
 <Warning>
 The page speaks plain HTTP. Keep it on loopback and reach it through `kubectl port-forward` or an SSH tunnel. Any other address logs a warning. The session cookie is sent to every HTTP service on that host while the process runs, because a browser keys cookies by host and not by port. Run with `--edit` only while you edit.
