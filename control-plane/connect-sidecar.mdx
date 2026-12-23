@@ -430,7 +430,9 @@ Approval requests do not ride on the heartbeat. A level that holds statements fo
 
 ## Edit the configuration as YAML
 
-You can edit the configuration of a Sidecar the Control Plane manages as text. In the web app, click **Sidecars**, open the Sidecar, then click **Edit as YAML**. The button is not shown for a Sidecar that runs its own config file.
+You can edit the configuration of a Sidecar the Control Plane manages as text. In the web app, click **Sidecars**, open the Sidecar, then click **Edit as YAML**. The editor needs Control Plane 1.374.0 or later.
+
+The button is not shown for a Sidecar that runs its own config file in [disk mode](#configuration-ownership), such as a free plan Sidecar that logged in with `--config`. Edit its file, or select **Manage in Hoop** first.
 
 The page shows the configuration as YAML, in the shape of the [config file](/setup/configuration/hoop-sidecar/config-file). When you stop typing for half a second, the Control Plane checks the text with the checks a save runs. The check stores nothing. Each problem shows on its line:
 
@@ -462,7 +464,7 @@ Know these limits:
 - The Control Plane cannot read files on the Sidecar's host. A TLS certificate that is not mounted passes the check. The Sidecar then refuses the change at its heartbeat and keeps its last rules, and the Sidecar page shows `Refused` with the error.
 - If someone else saves the configuration after you opened the page, your save is refused. Click **Load the new version** and make your change again.
 - The text can be 1 MiB at most.
-- The editor is behind `experimental.sidecar_config_editor` in **Settings > Experimental**. It is on by default. When it is off, the Sidecar page has its forms only.
+- The editor is behind `experimental.sidecar_config_editor` in **Settings > Experimental**. It is on by default. When it is off, the Sidecar page has its forms only. If the flag is not listed, the Control Plane is older than 1.374.0.
 
 ---
 
