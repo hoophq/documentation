@@ -6,7 +6,7 @@ description: "Connect a Sidecar to the Control Plane with an approval in the web
 import { Diagram } from '/snippets/diagram.jsx';
 import EnterpriseLimit from '/snippets/EnterpriseLimit.mdx';
 
-A [Sidecar](/core-concepts/sidecar) on the free plan logs in to join your organization: see [Connect with approval (no token)](#connect-with-approval-no-token). An Enterprise Sidecar connects with a token instead: on boot it asks the Control Plane what its configuration should be, and from then on the Control Plane owns that configuration.
+A [Sidecar](/core-concepts/sidecar) can connect to a Control Plane and still run its local config file. Connect with [approval](#connect-with-approval-no-token), a [token](#connect-with-a-token) or a [service account](/setup/configuration/hoop-sidecar/service-accounts). Pick [where to manage the configuration](#configuration-ownership) as a separate choice.
 
 <Tip>
 Deploying many Sidecars with automation? Skip the per-Sidecar token: [Service Accounts](/setup/configuration/hoop-sidecar/service-accounts) lets each one authenticate with its Kubernetes or Google service account, and the Control Plane creates it on the first handshake.
@@ -22,18 +22,32 @@ sequenceDiagram
     participant CP as Control Plane
 
     S->>S: boot, read local config
-    S->>CP: ping, with token
-    CP->>CP: identify the Sidecar from the token
-    CP-->>S: your configuration
+    S->>CP: POST /api/sidecars/handshake with credential and local configuration
+    CP->>CP: identify the Sidecar
+    CP-->>S: configuration or load_from_disk, plus organization license
     S->>S: load into memory, start listeners
 `} />
 
-Four properties fall out of this shape, and they are the reason it looks like this:
+The Sidecar initiates every request. No inbound firewall rule or persistent connection is needed.
 
 - **No session to maintain.** The Sidecar loads its configuration into memory and keeps running. A Control Plane that goes down does not take running Sidecars with it. A level that holds statements for a person is the exception: its listener files each held statement with the Control Plane, and denies that statement while the Control Plane is unreachable.
-- **The token is the authentication.** There is no second credential and no certificate exchange. A Sidecar can use a [service account](/setup/configuration/hoop-sidecar/service-accounts) instead of a token, never both.
-- **Ordinary HTTP.** A plain request and a plain response. Nothing is tunnelled and nothing bidirectional stays open.
-- **Neither side knows the other's physical address.** The Sidecar dials out; the Control Plane never dials in. No inbound firewall rule, no NAT traversal.
+- **One credential per request.** Use the Sidecar token or a service account identity, never both.
+- **Startup requires an answer.** The Sidecar retries connection failures, timeouts, `5xx` responses and incomplete success or `5xx` bodies. The random delay starts between zero and one second. Its upper bound doubles to 30 seconds. All requests and waits, including a configuration import, share a five-minute deadline. Validation, gRPC discovery and the CLI's Connect screen report a failure without retrying.
+
+### Configuration ownership
+
+The first handshake reports the file as `local_configuration`, without `control_plane_url` or `license`. The Sidecar never merges local and central settings.
+
+| Control Plane state | Where to edit |
+|---|---|
+| No configuration stored, Sidecar reports a file | Edit the **file**. The Control Plane returns `load_from_disk: true` and displays the running configuration. Keep the file mounted on every replica. |
+| Managed configuration | Edit in **Hoop**, with the forms on the Sidecar page or [as YAML](#edit-the-configuration-as-yaml). The Control Plane sends the entire document. The Sidecar ignores local listeners and warns at startup. You can omit `--config` when you pass the URL and credential via flags or environment variables. |
+
+In disk mode, restart after a file edit so the Sidecar reads and reports the new file. Check for `the control plane delegates the configuration to the local file` in the startup log. The ten-second file watcher and `SIGHUP` configuration reload apply only to standalone Sidecars.
+
+To switch from the file to central management, check the reported configuration, then select **Manage in Hoop** on the Sidecar page. The Control Plane adopts the last report and sends it on the next heartbeat. See [Switch configuration source](#switch-configuration-source) for the API and how to switch back.
+
+With an older Sidecar or Control Plane that does not support file reports, an empty configuration can return `412`. The Sidecar imports its file once with `PUT /api/sidecars/configuration`, then uses the configuration from the Control Plane.
 
 ---
 
@@ -79,7 +93,9 @@ You do not copy a token. The Sidecar makes its own token and sends it one time w
         hoop start sidecar
         ```
 
-        The terminal shows a URL and a code:
+        On a first run with no file, choose **Managed by hoop (free)** for the hosted Control Plane or **Enterprise** for your own Control Plane or license. With a config file, `hoop start sidecar --config config.yaml` goes straight to login when it has no credential or license.
+
+        For approval, the terminal shows a URL and a code:
 
         ```
         Approve this sidecar in your browser:
@@ -134,7 +150,7 @@ You do not copy a token. The Sidecar makes its own token and sends it one time w
         {"msg":"sidecar login required: approve the code in the web app","event":"sidecar_login_required","verification_url":"https://hoop.your-company.com/sidecars/login?code=BCDF-GHJK","user_code":"BCDF-GHJK","expires_in":600}
         ```
 
-        Copy the value of `verification_url`.
+        Copy `verification_url`. After approval, look for the `sidecar_login_approved` event on stdout.
 
         <Note>
         A container that no person can approve must use a token. Get the token from the web app, or from `hoop sidecar status --token` on a machine that is connected. Then set `HOOP_SIDECAR_TOKEN`.
@@ -173,7 +189,7 @@ You do not copy a token. The Sidecar makes its own token and sends it one time w
     </Frame>
   </Step>
   <Step title="Make sure that the Sidecar is connected">
-    The Sidecar connects by itself after the approval. A Sidecar that you started in a terminal without a config file first shows a setup screen. Complete the setup in the terminal.
+    The Sidecar connects after approval. If you started without a file, complete setup in the terminal or set the configuration in the web app. The setup screen checks for it every few seconds. The next bare run reuses the file you last started.
 
     In the web app, click **Sidecars** in the menu. Open the Sidecar. Before the setup is complete, the status is **Waiting**. After the setup, the status is **Active** and the page shows a recent check-in.
 
@@ -187,13 +203,13 @@ You do not copy a token. The Sidecar makes its own token and sends it one time w
   </Step>
 </Steps>
 
-The Sidecar saves its token in `~/.hoop/sidecar/credentials.json`, or in the folder that `HOOP_SIDECAR_STATE_DIR` names. The next start uses the saved token and does not ask for approval.
+The Sidecar saves one token per Control Plane in `~/.hoop/sidecar/credentials.json` (mode `0600`), or in the folder that `HOOP_SIDECAR_STATE_DIR` names. It reuses a saved token only with the Control Plane that issued it.
 
 | Command | Result |
 |---|---|
 | `hoop sidecar status` | Shows the Control Planes that this machine is connected to. |
 | `hoop sidecar status --token` | Shows the token also. Use it to set `HOOP_SIDECAR_TOKEN` on a different machine. |
-| `hoop sidecar logout` | Removes the saved token from this machine. The Sidecar stays in the organization. Delete it in the web app to remove it. |
+| `hoop sidecar logout` | Forgets the local token. With several logins, pass `--control-plane <url>` or `--all`. Delete the Sidecar in the web app to revoke its token. |
 
 ---
 
@@ -217,7 +233,7 @@ Both paths end the same way — a token, pointed at the Control Plane — and bo
     The token identifies this Sidecar and authenticates it — treat it as a credential.
   </Step>
   <Step title="Choose where it runs, and start it">
-    The Control Plane's URL goes in the config file or an environment variable. The token is never written to disk — it goes on the command line or in an environment variable. Pick where the Sidecar runs. A Sidecar that already runs keeps its image and config file: it only needs the URL, the token and a restart.
+    Put the URL in the config file or `HOOP_CONTROL_PLANE_URL`. Pass the token as `--token` or `HOOP_SIDECAR_TOKEN`, never as a config key. With a token but no URL, `hoop start sidecar` contacts `https://use.hoop.dev`. Set the URL for your own Control Plane.
 
     <Tabs>
       <Tab title="Kubernetes">
@@ -244,7 +260,7 @@ Both paths end the same way — a token, pointed at the Control Plane — and bo
                   upstream: <your-database-host>:5432
             ```
 
-            - `config` is the Sidecar's config file. The Control Plane copies it once, on the first start. It needs at least one entry in `listeners`.
+            - `config` supplies the local file. Include at least one listener if the Sidecar has no managed configuration.
             - This file holds the token. Keep it out of a repository.
 
             Install the chart:
@@ -291,7 +307,7 @@ Both paths end the same way — a token, pointed at the Control Plane — and bo
         </Tabs>
       </Tab>
       <Tab title="Docker">
-        The Sidecar needs a config file on its first start. The Control Plane copies it once; after that, you edit the configuration in the Control Plane.
+        Mount a config file unless this Sidecar already has a managed configuration. To run without a file, omit the volume and pass `-e HOOP_SIDECAR_CONFIG= -e HOOP_INSPECT_CONFIG=` so a leftover legacy variable does not load a local file.
 
         Create `config.yaml` in the folder where you run `docker run`:
 
@@ -339,7 +355,7 @@ Both paths end the same way — a token, pointed at the Control Plane — and bo
             upstream: <your-database-host>:5432
         ```
 
-        The Control Plane copies this file once, on the first start. It needs at least one entry in `listeners`.
+        Include at least one listener if the Sidecar has no managed configuration.
 
         ```bash
         hoop start sidecar --config config.yaml --token "<the token you copied>"
@@ -348,17 +364,9 @@ Both paths end the same way — a token, pointed at the Control Plane — and bo
         A Sidecar that already runs: stop it, then start it again with this command.
       </Tab>
     </Tabs>
-
-    On the first start the Control Plane holds no configuration for this Sidecar. It answers `412`, the Sidecar imports the document from your local file, and then serves what the Control Plane sends back. That import happens once.
   </Step>
-  <Step title="Edit the configuration in the Control Plane from now on">
-    The Control Plane owns the whole document after the import — listeners included. The two are never merged. Listeners left in the local file are ignored, and the Sidecar says so at startup:
-
-    ```
-    the config file's listeners are ignored: the control plane owns the running config
-    ```
-
-    `--config` becomes optional at this point. The URL and the token are enough to start.
+  <Step title="Choose where to edit the configuration">
+    Open the Sidecar in the web app. If it runs from disk, keep editing the file or select **Manage in Hoop** to manage it in the Control Plane. Check [configuration ownership](#configuration-ownership) before removing a ConfigMap or volume.
   </Step>
   <Step title="Confirm what it resolved">
     The admin API reports the live configuration. It runs only when the configuration names an address for it — there is no default port. The `config.yaml` from step 2 sets it with this block:
@@ -369,7 +377,7 @@ Both paths end the same way — a token, pointed at the Control Plane — and bo
       api_listen: 127.0.0.1:19002
     ```
 
-    `listen` serves the probes. `api_listen` serves `/config` and the other read routes, and is off unless set. To add or change either later, edit the Sidecar's configuration in the Control Plane, then restart the Sidecar.
+    `listen` serves the probes. `api_listen` serves `/config` and the other read routes, and is off unless set. Change either address at the active configuration source, then restart the Sidecar.
 
     ```bash
     curl -s localhost:19000/healthz            # ok
@@ -396,7 +404,7 @@ While that header is present, the Sidecar's own license sources — the `--licen
 
 A `license` key authored on a Sidecar's configuration in the Control Plane is refused. One organization, one license.
 
-A license change in the Control Plane reaches each Sidecar on its next heartbeat, with no restart.
+The Sidecar verifies the signed license itself. A renewal, removal or downgrade takes effect on the next heartbeat. Removal restores free-tier limits, not a local license. In disk mode (`load_from_disk: true`), the Sidecar receives the replacement license on its next heartbeat and drains and stops if its local file exceeds the new limits; renew or remove excess rules before restarting. Under a centrally managed configuration, the Control Plane checks that configuration against the new license before serving it: if it exceeds the new limits, the handshake fails and the Sidecar keeps serving its last good configuration and last verified license until that license expires or excess rules are removed. A failed handshake or unverifiable replacement leaves the last verified license in effect until it expires.
 
 Connecting a licensed standalone Sidecar takes a restart, and after it the Control Plane's license is the only one. Set the organization's license first: rules past the free tier do not start without a current license that covers them. A running Sidecar whose config file starts naming a Control Plane warns about this before the restart.
 
@@ -404,27 +412,80 @@ Connecting a licensed standalone Sidecar takes a restart, and after it the Contr
 
 ## Staying in sync
 
-A heartbeat repeats the handshake every minute.
+The Sidecar repeats the handshake every 48 to 72 seconds. Each replica has its own schedule.
 
-A change that only touches rules (guardrails, masking, PII, OPA, a listener's analyzer block) applies in place and logs `control plane configuration applied`. Connections already open drain under the rules they were accepted with.
+A rule change applies in place and logs `control plane configuration applied` with a generation number. The [same reload rules](/setup/configuration/hoop-sidecar/config-file#editing-the-file-of-a-running-process) apply to file and Control Plane changes.
 
 A listener you add starts in place: the Sidecar binds its socket, logs `listener started`, and `/stats` lists it. A listener you delete stops: the Sidecar closes its socket and the connections on it, and logs `listener stopped`. The other listeners keep their sockets and their connections. Each pod applies the change on its own heartbeat, so the pods of one deployment can differ for about a minute. The Sidecar binds the listener; the Service or proxy that routes to its port is yours to change.
 
 A listener that cannot start (another process holds the port, or a file it names is not mounted) refuses the whole change: nothing starts, no rule moves, and the Sidecar page shows `Refused` with the listener, the host and the error. That pod keeps its last rules and tries again on each heartbeat, so the listener starts once the port is free. Saving the same configuration again changes nothing, and a restart does not help: startup stops on the same listener. Free the port, or change or remove the listener.
 
-Some edits to the listeners still need a restart, and the log names the listener:
-
-- changing a running listener's own fields (address, upstream, protocol, TLS)
-- renaming a listener
-- adding an `ica` listener, or adding any listener to a Sidecar that runs an `ica` listener
-- adding or changing listeners that share one `name`
-- adding or removing a listener while another has no `name`
-
-A change to audit, admin or log level logs `restart to apply it` as well.
+If a listener's engine misses its ten-second bind deadline, the Sidecar does not retry that edit. Check the error and change the configuration. A change that requires a restart logs `restart to apply it` and leaves the running configuration intact.
 
 A failed heartbeat changes nothing. The Sidecar keeps serving the configuration and the license it last received.
 
 Approval requests do not ride on the heartbeat. A level that holds statements for a person ([`require_approval`](/setup/configuration/hoop-sidecar/risk-analysis#holding-a-statement-for-a-person)) calls the Control Plane once per held statement, and denies the statement when that call fails. A level the approval agent decides calls nothing.
+
+---
+
+## Edit the configuration as YAML
+
+You can edit the configuration of a Sidecar the Control Plane manages as text. In the web app, click **Sidecars**, open the Sidecar, then click **Edit as YAML**. The editor needs Control Plane 1.374.0 or later.
+
+The button is not shown for a Sidecar that runs its own config file in [disk mode](#configuration-ownership), such as a free plan Sidecar that logged in with `--config`. Edit its file, or select **Manage in Hoop** first.
+
+The page shows the configuration as YAML, in the shape of the [config file](/setup/configuration/hoop-sidecar/config-file). When you stop typing for half a second, the Control Plane checks the text with the checks a save runs. The check stores nothing. Each problem shows on its line:
+
+- A YAML syntax error shows on the line the parser names.
+- An unknown key shows on the first line that sets it.
+- A problem of one listener shows on the `name:` line of that listener.
+- Any other problem shows above the text.
+
+**Save and apply** stays off while there is a problem. A save runs the checks the forms on the Sidecar page run, and the checks in the limits below. A listener you add gets its protocol's defaults. The Sidecar applies the change at its next heartbeat (see [Staying in sync](#staying-in-sync)). If the Control Plane refuses a save, the page shows the problems and keeps your text.
+
+The rules Hoop adds to each listener (defaults, guardrails, data masking and AI Analyzer rules) show beside the text, with a link to each rule. They are not in the YAML. Edit them on their pages.
+
+Know these limits:
+
+- Only admins can open the page.
+- The Control Plane keeps the configuration as data, not as text. Comments and anchors are not kept: a block that an anchor repeats is written out each time. **Download YAML** gives the text in the editor. Before you change it, that is the stored configuration, and the dialog says it has no comments and no anchors. After you change it, the file holds your unsaved text, and the dialog says so.
+- A top-level key that starts with `x-` is dropped, as the Sidecar drops it from its file.
+- The text holds one YAML document. A save is refused when a `---` line starts a second document, because the Sidecar reads only the first.
+- The text cannot hold a NUL character, such as a `"\0"` escape: Hoop cannot store it, so the editor shows it as a problem.
+- Required rules set through the API (`required_rules`) are not in the text. A save keeps them. A listener you remove or rename in the text drops its required rules, as a save from the forms does.
+- A listener runs the mask rules bound to it in place of its own. So a save is refused when:
+  - the text gives that listener its own mask rules, `rules: []` or `enabled: false`: they would never run;
+  - a top-level mask rule masks an entity that a rule bound to a listener already masks: the problem shows on that listener's line;
+  - no listener would run the top-level `mask` block because of bound rules: each listener that would inherit it has bound mask rules, and the others have their own mask blocks. A top-level block that every listener replaces with its own block, with no bound rules, is saved as written.
+
+  Remove the rule or the block from the text, or unbind the rule.
+- On the free plan, a Sidecar runs one guardrail rule and one data masking rule, and the rules Hoop adds count, defaults included. When a bound rule takes the room, a save that adds a rule is refused on the line of the listener the bound rule sits on: unbind that rule on its page, or remove a rule from the text. When the text alone has more rules than the plan allows, the problem shows above the text.
+- Guardrails add up: `guardrails: {rules: []}` on a listener does not turn off the guardrails bound to it. Unbind them on their pages.
+- The Control Plane cannot read files on the Sidecar's host. A TLS certificate that is not mounted passes the check. The Sidecar then refuses the change at its heartbeat and keeps its last rules, and the Sidecar page shows `Refused` with the error.
+- If someone else saves the configuration after you opened the page, your save is refused. Click **Load the new version** and make your change again.
+- The text can be 1 MiB at most.
+- The editor is behind `experimental.sidecar_config_editor` in **Settings > Experimental**. It is on by default. When it is off, the Sidecar page has its forms only. If the flag is not listed, the Control Plane is older than 1.374.0.
+
+---
+
+## Session events
+
+To see Sidecar sessions in Hoop, enable `experimental.sidecar_session_events` under **Settings → Experimental**. The Control Plane then returns `hoop-sidecar-session-events: true` on the handshake. Without that header the Sidecar sends no session events.
+
+The Sidecar posts batches of up to 500 events and 4 MiB to `POST /api/sidecars/events`. It applies the same redaction and statement length limit as the [audit file](/setup/configuration/hoop-sidecar/config-file#audit). Each session's `seq` starts at 1. The Control Plane ignores duplicates. A held statement's `review_id` links the session to its approval request.
+
+<Warning>
+Keep the local audit file for a complete record. Delivery to the Control Plane never blocks or denies a statement. The 16 MiB queue drops the oldest events first. Monitor `session_events.dropped` on `GET /stats`. Setting `audit.file: /dev/null` discards the local copy but does not stop delivery.
+</Warning>
+
+| Delivery problem | What happens |
+|---|---|
+| Unreachable Control Plane or `5xx` | The Sidecar retries the same batch with backoff. |
+| `413` | The Sidecar sends smaller batches. A single event too large to fit is dropped. Allow 4 MiB request bodies on the proxy, for example with `proxy-body-size` on ingress-nginx. |
+| `401`, `403`, `404`, `405`, `412`, or a handshake without the header | The Sidecar stops sending and empties the queue. A handshake with the header starts delivery again. |
+| Other `4xx` | The Sidecar does not retry the rejected events. |
+
+If `session_end` is missing, the Control Plane closes the session after five missed heartbeats or 24 hours without an event. It still records late events and updates the end time if `session_end` arrives.
 
 ---
 
@@ -451,15 +512,21 @@ The Sidecar page in the Control Plane shows the state, the Sidecar's version and
 
 A resource pattern that matches no request as written, such as `/repro.v1.*/Upload`, does not make an upgraded Sidecar refuse a configuration the Control Plane serves. An older Sidecar loaded it, and the rule matched only a path holding that literal `*`. The upgraded Control Plane refuses such a pattern at the save, but a configuration saved before keeps it. The upgraded Sidecar runs it as the older Sidecar did and logs a warning that names it: fix each one it names. The same holds for OpenShell profiles that configuration names, inline or as a profiles file, which the Control Plane does not check at the save. See [http_resource](/setup/configuration/hoop-sidecar/policy-rules#http_resource).
 
-**Escape hatch.** An admin can hand the Sidecar back to its own config file:
+A local file with an invalid resource pattern fails validation and startup. Local OpenShell profiles are checked when the engine starts. A managed profiles file logs a warning for each invalid pattern on startup or a content change. After a switch to disk, its next reload rejects invalid edits and keeps the last working profiles. Changing the `openshell` block itself requires a restart.
+
+## Switch configuration source
+
+To switch to disk, first mount a valid config file on every replica and start each with its path. An admin can then run:
 
 ```bash
-curl -X PATCH https://hoop.your-company.com/api/sidecars/<name> \
+curl -X PATCH "https://hoop.your-company.com/api/sidecars/$SIDECAR_NAME" \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"configuration": {"load_from_disk": true}}'
 ```
 
-The Control Plane then sends only that flag and the license, and the Sidecar runs the config file it was started with. The switch deletes the Control Plane rules imported from this Sidecar that nothing else uses, and unbinds the rest. Send `{"configuration": {"load_from_disk": false}}` alone to hand it back: the stored configuration is cleared, and the Sidecar imports its config file again.
+The Control Plane now sends only `load_from_disk: true` and the organization license. It deletes imported rules no other Sidecar uses and unbinds the rest. `load_from_disk` is an API setting, not a key to put in the file.
+
+To switch to **Manage in Hoop**, send `{"configuration":{"load_from_disk":false}}` alone in the same PATCH. The Control Plane replaces its stored configuration with the last file the Sidecar reported. An older Sidecar that cannot report its file instead gets an empty configuration and imports the file on its next heartbeat. Check the Sidecar page for changes that require a restart.
 
 ---
 
@@ -476,7 +543,7 @@ The Control Plane then sends only that flag and the license, and the Sidecar run
 | It warns that your license is ignored | Expected while the Control Plane manages licensing. Apply the license to the organization instead. |
 | The admin API refuses the connection | `admin.listen` is not in the configuration the Control Plane serves, or, for `/config`, `admin.api_listen` is not. There is no default address. |
 | `/config` on 19000 answers `404 moved` | The read routes are on `admin.api_listen`. Set it and use that port. |
-| Rules changed centrally but the Sidecar did not | Configuration is picked up on the heartbeat, not pushed. Wait up to a minute. A change to a running listener's own fields needs a restart; the Sidecar page shows the reason. |
+| Rules changed in the Control Plane but the Sidecar did not | Check [configuration ownership](#configuration-ownership) and allow one heartbeat (up to 72 seconds). If the change needs a restart, the Sidecar page shows the reason. |
 | Authentication fails | The token is per-Sidecar. Reusing one across two Sidecars is not a supported shape. |
 | The Sidecar page shows `Refused` or `Not applied` | The Sidecar's version cannot read the configuration. The page shows the reason. Upgrade the Sidecar, or remove the setting. See [Upgrading](#upgrading). |
 | `more than one control plane credential is set` | Set either `HOOP_SIDECAR_TOKEN` (or `--token`) or `HOOP_SIDECAR_IDENTITY_TYPE`, not both. |

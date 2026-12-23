@@ -8,7 +8,11 @@ One file is the whole configuration. The Sidecar reads it at startup, resolves e
 YAML and JSON both work, and the file extension picks the parser: `.yaml` and `.yml` go through the YAML front end, anything else is read as JSON. Decoding is **strict**, so a mistyped key fails startup instead of disabling a control without telling you.
 
 <Note>
-New to hoop-inspect? Start with [Command Line](/install/cli#running-the-sidecar), which builds a working config one step at a time.
+New to the Sidecar? Start with [Command Line](/install/cli#running-the-sidecar), which builds a working config one step at a time.
+</Note>
+
+<Note>
+A Sidecar the Control Plane manages has no file to edit. Edit its configuration in the web app instead: the forms on its page, or [Edit as YAML](/control-plane/connect-sidecar#edit-the-configuration-as-yaml), which shows the same shape as this file.
 </Note>
 
 ---
@@ -17,16 +21,12 @@ New to hoop-inspect? Start with [Command Line](/install/cli#running-the-sidecar)
 
 Two concepts that used to share the name `policy` now have sections of their own. `guardrails` is Hoop's own rule engine, running in-process. `opa` is the optional integration with an OPA Data API endpoint you run yourself. Both are **defaults** at the top level, as `mask` is, and each listener inherits them unless it overrides them.
 
+This example needs an organization license for multiple rules, a Control Plane credential and the [Hoop-hosted analyzer](/setup/configuration/hoop-sidecar/risk-analysis#the-model-hoop-hosts). For a local license instead, see [Licensing](#licensing).
+
 ```yaml config.yaml
 log_level: info
 
-# A path to the license Hoop issued, or the document itself. --license and
-# HOOP_LICENSE both outrank this. Omit it to run the free tier.
-license: /etc/hoop-inspect/license.json
-
-# The Control Plane this Sidecar reports to. Omit it to run standalone.
-# HOOP_CONTROL_PLANE_URL outranks this. The token that authenticates to it
-# is never written here — see --token and HOOP_SIDECAR_TOKEN below.
+# HOOP_CONTROL_PLANE_URL overrides this. Pass the token via --token or HOOP_SIDECAR_TOKEN.
 control_plane_url: https://hoop.your-company.com
 
 admin:
@@ -35,10 +35,10 @@ admin:
 
 audit:
   file: "-"                 # stdout as JSON lines; a path appends to that file
-  async_queue_size: 1024    # a slow sink must not block a user's query
+  async_queue_size: 0       # wait for the audit write before forwarding
   memory_buffer: 256        # last N events, readable at GET /events
   query_sessions: 500       # backs GET /api/sessions
-  fail_closed: false        # true refuses a statement whose audit write failed
+  fail_open: false          # deny a statement if the audit write fails
 
 telemetry:                  # optional: OTLP to a collector. Omit it and nothing is built.
   otlp:
@@ -48,6 +48,9 @@ telemetry:                  # optional: OTLP to a collector. Omit it and nothing
 
 pii:                        # optional: omit it and every supported entity is enabled
   entities: [EMAIL_ADDRESS, US_SSN, CREDIT_CARD, BR_CPF, IBAN_CODE]
+
+analyzer:
+  use_hoop_llm_provider: true
 
 guardrails:                 # Hoop's own rules, inherited by every listener
   rules:
@@ -128,19 +131,22 @@ Every lane enforces, and a `mask` block carrying rules masks. Neither is a secon
 |---|---|
 | `log_level` | `debug`, `info`, `warn` or `error`. Default `info`. |
 | `license` | The license this process runs under. A path or the document itself. `--license` and `HOOP_LICENSE` outrank it. See [Licensing](#licensing). |
-| `control_plane_url` | The Control Plane this Sidecar reports to. `HOOP_CONTROL_PLANE_URL` outranks it. Omit it to run standalone from the local config file alone. See [Control Plane](#control-plane). |
+| `control_plane_url` | Control Plane address. `HOOP_CONTROL_PLANE_URL` overrides it. Without either, the CLI uses `https://use.hoop.dev` for login or a token. See [Control Plane](#control-plane). |
 | `admin` | `listen` serves `/healthz`, `/readyz` and the token-gated ICA `POST /v1/drain`; disabled when empty. `api_listen` serves `/stats`, Prometheus [metrics](/setup/configuration/hoop-sidecar/risk-analysis#metrics), `/config`, `/events` and the audit query API; off unless set, and it must not bind the same address and port as `listen`. See [The admin API](/core-concepts/sidecar#the-admin-api). |
 | `audit` | Where events go and what a failed write means. |
-| `telemetry` | Metrics, traces and audit events over OTLP to a collector. Absent means off. See [OpenTelemetry](/setup/configuration/hoop-sidecar/telemetry). |
+| `telemetry` | Metrics, traces and audit events to an [OpenTelemetry collector](/setup/configuration/hoop-sidecar/telemetry). Omit to disable OTLP. [Usage analytics](/setup/configuration/hoop-sidecar/telemetry#usage-analytics) is separate. |
 | `pii` | The detector engine. Omit it and every supported entity is enabled. |
 | `guardrails` | Default Hoop rule set for every lane. `mode` is `enforce` (the default) or `observe`, where every rule is evaluated, no rule denies, and the statement event names the rule that would have denied in `metadata["guardrails.would_deny"]`. |
-| `opa` | Default OPA endpoint for every lane. Omit it and no lane calls OPA. |
+| `opa` | Default OPA endpoint. A listener can set its own or opt out with `opa: {}`. |
 | `mask` | Default response rewriting for every lane. |
 | `analyzer` | The AI risk classifier: the provider, the model, the credential, and the defaults every listener inherits. Each listener carries its own `analyzer` block beside `guardrails`. See [Risk Analysis](/setup/configuration/hoop-sidecar/risk-analysis). |
 | `rule_library` | Guardrail and masking rules that run only when the AI analyzer applies one to a statement. Needs an Enterprise license. See [AI-applied Guardrails and Data Masking](/setup/configuration/hoop-sidecar/risk-analysis#ai-applied-guardrails-and-data-masking). |
+| `credentials` | Configures the [credential sources](/setup/configuration/hoop-sidecar/credential-injection#sources) available to listener pools at startup. Includes files, Vault, Google Cloud, client certificates, SPIFFE, Envoy SDS and Kerberos. |
+| `ica` | Shared [Citrix runtime and capacity](/setup/configuration/hoop-sidecar/protocols/ica#verify-inspection-and-capacity). Configure the VDA and routing mode on the listener. |
 | `trust` | Extra CA certificates added to the host trust store for outbound TLS. See [Adding a CA to the trust store](#adding-a-ca-to-the-trust-store). |
 | `mcp` | An MCP server that tells agents the status of this Sidecar's approval requests. Needs a Control Plane. See [Approval Status for Agents](/setup/configuration/hoop-sidecar/agent-approvals#the-mcp-server). |
 | `plugins` | Codec plug-ins: WebAssembly modules that decode a protocol this build does not ship. A listener names a plug-in's protocol the way it names `postgres`. See [Codec plug-ins](#codec-plug-ins). |
+| `inspection_budget_bytes` | From release 1.361.0. The bytes all `grpc` and `spanner` listeners hold for inspection at one time. Default: 50% of the container memory limit. See [The inspection budget](/setup/configuration/hoop-sidecar/protocols/grpc#the-inspection-budget). |
 | `listeners` | One entry per upstream. |
 
 Keys starting `x-` are dropped before validation, so a YAML anchor block does not need a matching config field. See [sharing rules between lanes](#sharing-a-rule-block-between-lanes).
@@ -157,20 +163,23 @@ Each listener is one Envoy cluster's worth of traffic with its own enforcement s
 
 | Field | Meaning |
 |---|---|
-| `name` | Identifies the lane in logs, in `/config`, in every audit event and in `input.context.connection`. Required. The physical `upstream` may change under it. |
-| `protocol` | `postgres`, `clickhouse`, `mysql`, `mssql`, `oracle`, `mongodb`, `grpc`, `spanner`, `http`, `ssh`, `mcp` or `ica`, or an `x-` name a [`plugins`](#codec-plug-ins) entry declares. Selects the codec; see the [protocol guides](/setup/configuration/hoop-sidecar/protocols/postgres) for what each one decodes. `ssh`, `mcp` and `ica` are the exceptions: they have no codec, because they **terminate** the protocol instead of relaying it. BigQuery is not a protocol value: its Storage API runs on a `grpc` lane; see [BigQuery](/setup/configuration/hoop-sidecar/protocols/bigquery). See [MCP](/setup/configuration/hoop-sidecar/protocols/mcp). |
-| `listen` | Bind address, or a filesystem path when `network: unix`. An `mcp` lane binds an address other than loopback only with `caller_token`. |
+| `name` | Identifies the listener in logs, `/config`, audit events and `input.context.connection`. Give each listener a unique, stable name to add or remove listeners [without a restart](#editing-the-file-of-a-running-process). |
+| `protocol` | Choose a [built-in protocol](/core-concepts/sidecar#what-it-can-read) or an `x-` name declared under [`plugins`](#codec-plug-ins). For the [BigQuery Storage API](/setup/configuration/hoop-sidecar/protocols/bigquery), use `grpc`. |
+| `listen` | Bind address or, with `network: unix`, a filesystem path. HTTP also accepts an origin URL. An `mcp` listener can bind outside loopback only with `caller_token`. |
 | `network` | `tcp` (default) or `unix`. See [Transport](#transport). |
-| `upstream` | The real backend, `host:port`; on an `mcp` lane, the MCP endpoint URL with its path. Required on every lane except `ssh`, where it is **refused**: an end-hop spawns a local process and a bastion carries forwards the client chooses. A terminating bastion names its targets in [`ssh.relay.targets`](/setup/configuration/hoop-sidecar/protocols/ssh/bastion-termination) instead. |
+| `upstream` | Backend `host:port`, an [HTTP origin URL](/setup/configuration/hoop-sidecar/protocols/http#reverse-proxy-with-a-url-upstream) or an MCP endpoint URL with its path. Omit for [SSH](/setup/configuration/hoop-sidecar/protocols/ssh), which picks destinations per session, and for [ICA transparent routing or slots](/setup/configuration/hoop-sidecar/protocols/ica#choose-a-routing-mode). |
 | `upstream_tls` | Encrypts the hop to the backend. See [Upstream TLS](#upstream-tls). |
-| `mysql_auth_key_file` | RSA private key for MySQL clients that pin the lane's public key and send the encrypted password without requesting a key. Requires a `mysql` lane with `upstream_tls`. See [MySQL RSA authentication](/setup/configuration/hoop-sidecar/protocols/mysql#rsa-authentication-on-the-client-leg). |
-| `downstream_tls` | Terminates the client's TLS at the Sidecar. Valid on `postgres` (in-band SSLRequest), `clickhouse` (TLS on connect), `http` (TLS on connect, `h2` and `http/1.1` by ALPN), `grpc`, `spanner` and `mcp` (TLS on connect, HTTP/1.1) lanes. Other protocols refuse it when their exchange cannot be inspected after TLS negotiation. Refused on `ssh`, which negotiates its own transport. |
+| `mysql_auth_key_file` | RSA private key for MySQL clients that pin the lane's public key and send the encrypted password without requesting a key. Requires a `mysql` lane with `upstream_tls` or a `credentials` pool. See [MySQL RSA authentication](/setup/configuration/hoop-sidecar/protocols/mysql#rsa-authentication-on-the-client-leg). |
+| `downstream_tls` | Terminates the client's TLS at the Sidecar. Valid on `postgres` (in-band SSLRequest), `clickhouse` (TLS on connect), `http` (TLS on connect, `h2` and `http/1.1` by ALPN), `grpc`, `spanner` and `mcp` (TLS on connect, HTTP/1.1) lanes, and on a `mysql` lane with a `credentials` pool. Other protocols refuse it when their exchange cannot be inspected after TLS negotiation. Refused on `ssh`, which negotiates its own transport. |
 | `identity_header` | Names an HTTP header carrying the authenticated subject. Valid on `http`, `grpc`, `spanner` and `mcp` lanes. An `mcp` lane names each MCP session after it, and refuses a request on that session that names another caller. An `http` lane reads it on every request: a request naming a different principal ends the session and opens a new one on the same connection, so a proxy that pools one upstream connection across users is attributed correctly. A grpc lane reads it per RPC. Refused on every other protocol, and on `ssh` in particular, where the identity comes from the certificate the lane verified itself. See [HTTP identity](/setup/configuration/hoop-sidecar/protocols/http#identity). |
 | `google_identity` | Names the caller from the request's Google OAuth2 bearer, verified with Google's tokeninfo endpoint. `{}` uses the default endpoint; `tokeninfo_url` overrides it and must be `https`. Valid on `http` lanes only, and exclusive with `identity_header`. See [Google identity](/setup/configuration/hoop-sidecar/protocols/http#google-identity). |
 | `caller_token` | Admits a caller by a shared token, on an `http` or `mcp` lane with a public URL. Required: `file`, the accepted tokens one per line, and `name`, the principal on every admitted row. `header` defaults to `X-Hoop-Token`. A request without a listed token gets a 403 and reaches no upstream. Valid on `http` and `mcp` lanes only, and exclusive with `identity_header` and `google_identity`. See [Caller token](/setup/configuration/hoop-sidecar/protocols/http#caller-token) and [MCP caller token](/setup/configuration/hoop-sidecar/protocols/mcp#caller-token). |
+| `credentials` | The upstream credentials this lane holds, and the rule that picks one per login. The lane ends the client's login itself and asks it for no password. Valid on `postgres`, `mysql`, `mssql`, `mongodb`, `clickhouse`, `http`, `grpc` and `spanner` lanes. See [Credential Injection](/setup/configuration/hoop-sidecar/credential-injection). |
+| `context` | A string map of facts about this lane, such as `env: prod`. A credential rule matches them as `context.<key>`, and OPA reads them in `input.context` at login. See [Selecting a Credential](/setup/configuration/hoop-sidecar/credential-injection#selecting-a-credential). |
+| `passthrough_users` | Login users a lane with `credentials` relays unchanged, with their own password. Valid on `postgres`, `mysql`, `mssql`, `mongodb` and `clickhouse` lanes. See [Pass-Through Users](/setup/configuration/hoop-sidecar/credential-injection#pass-through-users). |
 | `idle_timeout_sec` | Closes an idle connection. Zero disables it. |
 | `max_conns` | The connections the lane holds open at once. Unset or `0` uses 200 per listener. `-1` is unlimited. An `mcp` lane refuses a positive value, and an `ica` lane ignores it. See [Connection limit](#connection-limit). |
-| `guardrails` | Adds to the top-level rule set for this lane. A `mode` set here replaces the top-level `mode`. |
+| `guardrails` | Adds rules before the top-level rules. Use `rules: []` to opt out. A `mode` set here replaces the top-level `mode`. |
 | `opa` | Replaces the top-level OPA endpoint for this lane. |
 | `mask` | Replaces the top-level mask rules for this lane. |
 | `analyzer` | This lane's AI analyzer: trigger, risk→action map, prompt, and per-lane overrides of the top-level defaults. `approvers.<level>` names who approves a level set to `require_approval`: `groups` is static, `routing` lets an AI agent on the Control Plane select the groups, the users to notify and the channels per approval request. `routing` carries `candidates` (the groups to select from; empty: every group) and `notify.slack` or `notify.teams`, each with `delivery` (`dm`, `channel` or `both`; empty: `dm`) and `channels_candidates` (the channel ids to select from; empty: every channel the integration reaches). `routing: {}` routes over every group with the notifications of today. `groups` and `routing` on one entry are refused. Needs the `analyzer_approval_routing` capability; the Control Plane refuses to serve `routing` to an older Sidecar. See [AI routing of approval requests](/setup/configuration/hoop-sidecar/risk-analysis#ai-routing-of-approval-requests). |
@@ -178,6 +187,7 @@ Each listener is one Envoy cluster's worth of traffic with its own enforcement s
 | `clickhouse` | Native frame and block memory limits. Only valid on a `clickhouse` lane. See [ClickHouse](/setup/configuration/hoop-sidecar/protocols/clickhouse#compression-and-memory-limits). |
 | `postgres` | What a postgres lane records from the client's `StartupMessage` onto the session's metadata. Without it, every `options` setting (such as `-c claude.session.id=...`) is recorded as `postgres.option.<name>`; `startup_metadata` narrows that to a list, or `[]` turns it off. Only valid on a `postgres` lane. See [Trace ids from the startup packet](/setup/configuration/hoop-sidecar/protocols/postgres#trace-ids-from-the-startup-packet). |
 | `grpc` | Descriptor sets and capture for a gRPC lane. Only valid on a `grpc` or `spanner` lane. Each descriptor entry is a file path or a `gs://` URL. See [gRPC](/setup/configuration/hoop-sidecar/protocols/grpc#the-grpc-block). |
+| `ica` | Tenant, source restrictions and [routing mode](/setup/configuration/hoop-sidecar/protocols/ica#choose-a-routing-mode) for a Citrix listener. |
 | `spanner` | Which SQL dialect each database speaks, GoogleSQL or PostgreSQL, keyed on the database resource name. Only valid on a `spanner` lane; absent means GoogleSQL. See [Spanner](/setup/configuration/hoop-sidecar/protocols/spanner#dialects-googlesql-and-postgresql). |
 | `ssh` | The host key, trusted CA, admitted capabilities, forward destinations and certificate-to-identity mapping. **Required** on an `ssh` lane and refused on every other. See [Configuration](/setup/configuration/hoop-sidecar/protocols/ssh/configuration). |
 | `plugin` | A string map a plug-in lane hands its module when a connection opens. The module's manifest lists the keys it accepts; an unknown key is refused. Only valid on a lane whose protocol a `plugins` entry declares. See [Codec plug-ins](#codec-plug-ins). |
@@ -218,7 +228,7 @@ The limit protects memory. Memory follows open sessions, so without a limit an o
 
 #### Sizing
 
-Measured on one Sidecar with three listeners (postgres, mysql, http), small statements and bodies, and a model at about 0.8 s:
+Measured on one Sidecar (release 1.311.2) with three listeners (postgres, mysql, http), small statements and bodies, and a model at about 0.8 s:
 
 - **CPU:** 0.6 mCPU per request per second with the analyzer off; 1.6 mCPU per model call per second with it on. Keep it under 70% of the limit.
 - **Memory:** 20 MiB, plus 0.07 MiB per session that never ran a statement, plus 0.25 MiB per session that did. Keep it under two thirds of the limit: the Go heap grows past its live size between collections.
@@ -231,17 +241,32 @@ Measured on one Sidecar with three listeners (postgres, mysql, http), small stat
 | Analyzer on, ≤ 100 model calls/s, ≤ 500 open sessions | 200m / 500m | 128Mi / 256Mi | 200 |
 | Analyzer on, ≤ 200 model calls/s, ≤ 1,200 open sessions | 350m / 500m | 256Mi / 512Mi | 400 |
 
-Above the last rows, add a replica where the Sidecar is shared, or raise the limits where it runs in the app's pod. Nothing above 500m / 512Mi was measured.
+Above the last rows, add a replica where the Sidecar is shared, or raise the limits where it runs in the app's pod. Nothing above 500m / 512Mi was measured. To size the Control Plane for a fleet, see [Control Plane sizing](/control-plane/sizing).
+
+**gRPC streams (release 1.361.0+).** Measured on a 1 CPU / 1 GiB Sidecar with `capture_payload: true` and one rule. All `grpc` and `spanner` listeners share one [inspection budget](/setup/configuration/hoop-sidecar/protocols/grpc#the-inspection-budget) (default: 50% of the container memory limit, or `inspection_budget_bytes`).
+
+| Message size | Peak memory, 1 stream | Concurrent streams held at 1 GiB (binary) | Concurrent streams held at 1 GiB (short strings) |
+|---|---|---|---|
+| 64 KiB | 35–43 MiB | 50 | 50 |
+| 1 MiB | 38–58 MiB | 50 | 50 |
+| 4 MiB | 50–133 MiB | 50 | 50 |
+| 16 MiB | 74–355 MiB | 50 | 20 (OOM at 25+) |
+
+- **Messages with many short fields (such as result rows):** Decoded structs sit outside the budget (about 13.5 times wire size), so the default 50% budget can OOM before backpressure engages. Set `inspection_budget_bytes: 33554432` (32 MiB on a 1 GiB Sidecar, or about 32 MiB per GiB as an estimate). With 32 MiB, 50 concurrent 16 MiB streams finished at 435–576 MiB peak. Complex shapes such as `google.protobuf.Struct` can decode larger.
+- **Slow network hops:** With a budget active (always on when a container memory limit is set), each call is capped at about 64 KiB per round trip when receiving across a slow hop (measured 17.3 MB/s at 3.5 ms RTT and 4.7 MB/s at 14 ms RTT). Run the Sidecar close to the sender for large gRPC streams.
+- **Session events:** A gRPC call stores one event per message plus about 5 (about 11.5 KB per event in the database: 44 MB for a 250 MB stream of 64 KiB messages, against 2.7 MB for 1 MiB messages). The Sidecar queues up to 20,000 events or 16 MiB and drops the oldest when full.
+
+In a container, the Sidecar sets the Go memory limit to 90% of the smallest visible cgroup memory limit, including parent cgroups. It leaves the limit alone if you set `GOMEMLIMIT` or if no cgroup limit is visible.
 
 <Warning>
 **Upgrading an older Sidecar.** Older Sidecars read an unset `max_conns`, and `0`, as unlimited. After the upgrade, every relay, `grpc`, `spanner` and `ssh` listener without `max_conns` accepts 200 connections. Before you upgrade, set `max_conns` from the table above on each listener that needs more, or `-1` to keep it unlimited.
 </Warning>
 
-The Control Plane refuses a value below `-1`. A Sidecar that reads one from a stored configuration runs the lane unlimited, as `-1`, and logs a warning.
+The Control Plane refuses `max_conns` below `-1` on save. A value imported by a Sidecar older than 1.245 may still be stored. Except on `ica`, a Sidecar reading it logs a warning and treats it as unlimited. Replace it with `-1` or a positive limit before saving.
 
 ### Transport
 
-Each lane binds a TCP port or a unix socket. One field decides it, per listener, and **TCP is the default**: omit `network` and you get a port.
+Listeners default to TCP. On a protocol that supports Unix sockets, set `network: unix` and use the socket path as `listen`.
 
 ```yaml
 listeners:
@@ -276,7 +301,7 @@ Both carry the same traffic. They differ in who can reach the lane and what it c
 
 A socket gives the tighter boundary: no port exists, so reachability is a filesystem question. A port gives the simpler deployment, which is why the compose stack defaults to it and keeps sockets in an overlay. Lanes in one process can differ, so you can take the socket where it is cheap and leave the port where it is not.
 
-Keep `admin.listen` on TCP. It serves `/healthz` to a container healthcheck, and moving it to a socket means exec-ing into the container to probe it. `admin.api_listen`, which serves `/stats` and `/metrics` to a scraper, takes only a `host:port`.
+Use TCP addresses for `admin.listen` and `admin.api_listen`, even when clients use a socket. Keep the [unauthenticated read routes](/core-concepts/sidecar#the-admin-api) on loopback.
 
 #### Which transport is running
 
@@ -304,6 +329,8 @@ The filesystem, where the leading `s` marks a socket:
 ls -l /run/hoop-inspect/
 # srwxrwxr-x 1 10001 envoy 0 pg.sock
 ```
+
+To confirm that a move to sockets closed the old TCP port, run `ss -ltn` or `netstat -ltn` in the Sidecar's network namespace. See [Confirm which transport bound](/install/cli#confirm-which-transport-bound) for a check from a peer.
 
 #### Two permission traps
 
@@ -369,10 +396,12 @@ A `plugin` block on a listener whose protocol no entry declares fails validation
 
 | Field | Merge | Why |
 |---|---|---|
-| `guardrails.rules` | concatenate, listener first | Every rule denies and the first match wins, so concatenating cannot change the allow/deny outcome. Order only picks which message the user reads. |
-| `opa` | replace | One lane has one decision endpoint. |
-| `mask` | replace | A rule owns an entity type, and two concatenated lists leave two rules competing for one entity. |
-| `analyzer` | per listener; unset fields inherit | The top-level `analyzer` section holds the provider and the defaults. A block field left at its zero value inherits the top-level one, so the block overrides exactly what it names. |
+| `guardrails.rules` | concatenate, listener first | The first denying rule supplies the message. An explicit `rules: []` skips the inherited rules. |
+| `guardrails.mode` | replace when set | One listener can observe while the others enforce. |
+| `opa` | replace when set | A listener has one decision endpoint. `opa: {}` removes an inherited endpoint. |
+| `mask.rules` | replace when set | Each rule owns an entity or column. `rules: []` disables inherited masking. |
+| `analyzer` | per listener | Set the trigger, risk actions and prompt on the listener. It inherits each of `send`, `fail_open`, `timeout_sec`, `max_input_bytes`, `max_calls` and `cache` from the top level. |
+| `pii`, `audit`, `admin`, `trust`, top-level `analyzer` provider, model and credential | process-wide | These settings are shared, not per-listener overrides. |
 
 Reading the file will not tell you which rules a lane ended up with, because inheritance happens at startup. Ask the running process:
 
@@ -390,8 +419,7 @@ curl -s localhost:19002/config | python3 -m json.tool
    "rules": ["no-destructive-tsql", "no-cpf-in-query"], "masking": true},
   {"name": "httpbin", "protocol": "http", "listen": "0.0.0.0:18080",
    "upstream": "httpbin:8080",
-   "rules": ["no-admin-api", "no-internal-ids", "no-upstream-5xx",
-             "no-cpf-in-query"], "masking": true}
+   "rules": ["no-admin-api", "no-upstream-5xx", "no-cpf-in-query"], "masking": true}
 ], "version": "0.1.0"}
 ```
 
@@ -916,6 +944,8 @@ HTTP      POST {"x":"123-45-6789"}    →  123-45-6789   no detection, no column
 
 A validating detector cuts false positives on ordinary numeric ids and declines the placeholders. A column rule covers the gap wherever the protocol gives you a name to key on.
 
+With `columns`, `entities` can name **one** audit label, not a detector. For example, `{name: taxpayer, columns: [taxpayer_id], entities: [US_SSN]}` masks every `taxpayer_id` cell regardless of its value. The audit label is `US_SSN` even if `pii.entities` omits it. Omit `entities` to record `column:taxpayer_id`. Two labels for one column rule fail validation.
+
 ### Naming your entities
 
 **Omit `pii` and every supported entity is enabled.** Nothing has to be declared before a `mask` rule or a `pii` guardrail can name a type, which is the whole point of the default: a config that names `US_SSN` in one place should not also have to name it in another.
@@ -959,11 +989,15 @@ Masking needs a codec that can carry it. HTTP declares its body length in a head
 
 ## Licensing
 
-Unlicensed, the Sidecar enforces **one guardrail rule and one data masking rule**. The cap is per process, not per lane: one rule in the top-level `guardrails` block counts once however many listeners inherit it, and `mask.rules` on a lane counts against the same budget as the default block it replaces. The AI analyzer is not a rule and is not capped, because its controls are the trigger and `max_calls` rather than a number of rules; deprecated `ai_analysis` rules still in a guardrails block are not counted against the cap either. `rule_library` rules count against no cap, but [AI-applied rules](/setup/configuration/hoop-sidecar/risk-analysis#ai-applied-guardrails-and-data-masking) need a license that grants guardrails (or data masking): without one, the Sidecar refuses a config that sets `ai_rules` or that kind of library.
+The free limits are **one guardrail rule and one data masking rule per process**. Count rules where you write them, not on each listener that inherits them. A top-level rule counts once. A listener's replacement list counts in addition to the default list, but `mask.rules: []` adds nothing. Startup refuses a configuration over either limit.
 
-A license Hoop signed lifts the caps for the features it names.
+The analyzer and deprecated `ai_analysis` rules do not count. Use the trigger and `max_calls` to limit model calls. `rule_library` rules do not count either, but [AI-applied rules](/setup/configuration/hoop-sidecar/risk-analysis#ai-applied-guardrails-and-data-masking) require the corresponding license grant.
+
+A [Control Plane license](/control-plane/connect-sidecar#the-license) overrides **all** local sources, even for a Sidecar running its file and even if the organization has no license. Install the organization license before connecting a Sidecar that exceeds the free limits. The Sidecar verifies the signature on the document it receives.
 
 ### Three places carry a license
+
+For a standalone Sidecar or a Control Plane that does not manage licenses, the first nonempty source wins:
 
 | Precedence | Source | Spelling |
 |---|---|---|
@@ -998,7 +1032,7 @@ HOOP_LICENSE="$(cat license.json)" hoop start sidecar --config config.yaml
 
 ### What a license lifts
 
-Each feature named in the license lifts its own cap. The Sidecar reads two of them, `guardrails` and `data-masking`. A license naming neither covers both; one naming only `data-masking` leaves the guardrail cap where it was. An `oss` license verifies and grants nothing, matching what the control plane does with the same document.
+`guardrails` and `data-masking` each lift their own cap. A missing or empty feature list grants both. A list containing only `data-masking` leaves the guardrail cap in force. An `oss` license grants neither. The Sidecar does not compare its hostname with `allowed_hosts`.
 
 ### What the process concluded
 
@@ -1027,7 +1061,7 @@ license: missing, running the free tier. Add one with the license flag, the HOOP
 }
 ```
 
-Missing and expired are states, not failures: the process starts and the caps stay in force. A license that cannot be **read** stops startup instead — a path to nothing, malformed JSON, or a signature that does not verify — and the error names the source it came from. Dropping to the free tier over a typo in a path would be a silent downgrade.
+A missing or expired license applies the free limits. An unreadable file, malformed JSON or a signature that does not verify stops startup. The error names the source.
 
 ### Changing the license of a running process
 
@@ -1046,7 +1080,7 @@ Earlier releases also installed a license through `PUT /license` on the admin li
 
 The verdict is a function of the clock rather than a flag set at startup, so a relay that has been up for months flips `/config` and its caps to the free tier the second its term lapses. Nothing reloads.
 
-- **A config inside the free tier keeps serving.** Expiry took nothing from it, and stopping the relay would be an outage with no revenue behind it.
+- **A configuration within the free limits keeps serving.** `/config` reports `expired`.
 - **A config over the free tier stops.** The relay logs the expiry, drains open connections, flushes the audit trail and exits non-zero. Startup then refuses the config by name until somebody renews or removes rules.
 
 The log counts the term down once a day through its last fortnight, so the stop is not the first warning you get:
@@ -1055,7 +1089,7 @@ The log counts the term down once a day through its last fortnight, so the stop 
 WARN license expires soon, and this config needs it: the relay stops when the term ends days_left=6 expires=2026-05-01T00:00:00Z renew=https://help.hoop.dev
 ```
 
-Re-applying the caps to a running relay would mean deleting rules, and that is worse than the stop. Lanes are built once and hold their rules for the life of the process; dropping a guardrail lets through statements it was refusing, and dropping a mask rule leaks the values it was hiding. A billing event must never widen what a proxy allows.
+The Sidecar checks once a minute whether it must stop. Expect shutdown to start within a minute of expiry. It never drops rules to fit the free limits.
 
 ---
 
@@ -1065,17 +1099,17 @@ A Sidecar reaches a Control Plane in two ways: it logs in, or it carries a crede
 
 | Setting | Source | Spelling |
 |---|---|---|
-| Control Plane URL | Config file | the top-level `control_plane_url` key |
 | Control Plane URL | Environment | `HOOP_CONTROL_PLANE_URL` |
+| Control Plane URL | Config file | the top-level `control_plane_url` key |
 | Token | Command line | `hoop start sidecar --token …` |
 | Token | Environment | `HOOP_SIDECAR_TOKEN` |
 | Service account | Environment | `HOOP_SIDECAR_IDENTITY_TYPE=kubernetes` or `=gcp` |
 | Kubernetes token path | Environment | `HOOP_SIDECAR_IDENTITY_TOKEN_FILE`, default `/var/run/hoop-sidecar/token` |
 | Google ID token audience | Environment | `HOOP_SIDECAR_IDENTITY_AUDIENCE`, default the Control Plane URL |
 
-The environment variable outranks the config file for the URL, the same as every other source pair in this file. Set exactly one credential: a token and a service account together stop startup. See [Service Accounts](/setup/configuration/hoop-sidecar/service-accounts) for the service account credentials.
+`HOOP_CONTROL_PLANE_URL` takes precedence over the file. `--token` takes precedence over `HOOP_SIDECAR_TOKEN`. An invalid higher-priority value is an error, not a reason to fall back. There is no token key in the file.
 
-There is no config file key for the token. A token is a bearer credential for this Sidecar's identity, and a config file is the thing most likely to end up committed, backed up, or pasted into a support ticket — so the only two sources are the flag and the environment variable, never something written to disk in the file this Sidecar's own diagnostics might echo back.
+Choose a token or a [service account](/setup/configuration/hoop-sidecar/service-accounts), never both. Service accounts require an explicit URL. With a token and no URL, `hoop start sidecar` uses `https://use.hoop.dev`. The standalone `hoop-inspect` binary has no login flow: to connect, supply both a URL and a credential.
 
 ```yaml config.yaml
 control_plane_url: https://hoop.your-company.com
@@ -1091,7 +1125,7 @@ See [Connect a Sidecar](/control-plane/connect-sidecar) for the handshake itself
 
 ### Login and saved credentials
 
-On the free plan the Sidecar logs in instead of carrying a token. The login goes to `HOOP_CONTROL_PLANE_URL`, then the config file's `control_plane_url`, else `https://use.hoop.dev`. An admin approves a code in the web app, and the Sidecar joins that organization. See [Connect a Sidecar](/control-plane/connect-sidecar#connect-with-approval-no-token).
+Without a credential or license, `hoop start sidecar` asks an admin to approve a code in the web app. It tries `HOOP_CONTROL_PLANE_URL`, then `control_plane_url`, otherwise `https://use.hoop.dev`. `--validate`, `--migrate` and `--codec-test` never log in. See [Connect a Sidecar](/control-plane/connect-sidecar#connect-with-approval-no-token).
 
 The login is saved in `~/.hoop/sidecar/credentials.json` (mode `0600`), one per Control Plane. Set `HOOP_SIDECAR_STATE_DIR` to move the folder. Keep it on a volume for a headless deployment, or the next restart logs in again.
 
@@ -1109,18 +1143,19 @@ The login is saved in `~/.hoop/sidecar/credentials.json` (mode `0600`), one per 
 
 | Field | Default | Meaning |
 |---|---|---|
-| `file` | none | JSON lines destination. `"-"` is stdout, which a container deployment wants. |
+| `file` | stdout | JSON lines destination. `"-"` or an omitted path means stdout. A file path appends. |
 | `redact_statements` | `false` | Replace statement text with a stable fingerprint. |
 | `max_statement_bytes` | `8192` | Truncate recorded statements. |
 | `async_queue_size` | `0` | Bounded async queue so a slow disk does not block a query. Zero writes synchronously. |
 | `memory_buffer` | `0` | Keep the last N events readable at `GET /events`. |
 | `query_sessions` | `0` | Sessions retained for the query API. Zero disables `/api/*`. |
-| `fail_closed` | `false` | Deny a statement whose audit record could not be written. |
+| `query_max_bytes` | `67108864` | Estimated event storage for the query API. Zero uses 64 MiB. The oldest events are evicted first; affected sessions report `events_dropped`. |
+| `fail_open` | `false` | Deny the statement when the audit write fails. Set `true` to let it proceed instead. |
 
 Six event kinds reach the sink: `session_start`, `statement`, `violation`, `masked`, `error`, `session_end`. A denial writes `violation` instead of `statement`, so a security team can select denials without scanning every statement anyone ever ran.
 
 <Warning>
-`fail_closed: false` is the default and it is the uncomfortable one. A dropped audit write lets the statement proceed and logs the error. Set it to `true` where proving who did what matters more than staying up.
+To require a successful audit write before forwarding, keep `fail_open: false` and `async_queue_size: 0`. With an asynchronous queue, the Sidecar can detect a full queue before forwarding, but a later disk error cannot undo the statement. The deprecated `fail_closed` has the opposite meaning: `fail_closed: false` maps to `fail_open: true`.
 </Warning>
 
 <Warning>
@@ -1128,7 +1163,7 @@ Six event kinds reach the sink: `session_start`, `statement`, `violation`, `mask
 
 To write less, set `redact_statements: true` or a lower `max_statement_bytes`: both cap the statement text on each line. To keep the trail out of the cluster log, write `file` to a path on a volume that your own shipper reads. An unset `file` also writes to stdout.
 
-`file: /dev/null` turns the local trail off. With session events on (`experimental.sidecar_session_events`), the [Control Plane](/control-plane/connect-sidecar)'s copy is then the only trail, and that copy is not complete. The Sidecar drops events when its queue is full, and the events it cannot send within 5 seconds at shutdown. The Control Plane does not store the events that it refuses with a 4xx. A gap in an event's `seq` is an event that the Sidecar dropped. When the audit trail must be complete, write `file` to a volume that your shipper reads.
+`file: /dev/null` discards the local trail. [Control Plane session events](/control-plane/connect-sidecar#session-events) and [OTLP events](/setup/configuration/hoop-sidecar/telemetry#events) can still be sent, but neither guarantees delivery. The Sidecar drops session events it cannot send within five seconds at shutdown. For a complete trail, write to a volume that your shipper reads.
 </Warning>
 
 The Sidecar records what was masked, never the values:
@@ -1225,19 +1260,19 @@ The bundle is **added** to the system trust store. Go's own `SSL_CERT_FILE` **re
 
 A missing file, or one with no certificate in it, fails validation naming the path. The section is read at startup, so a change needs a restart.
 
+To tell which component made a request in a provider's logs, filter on the [Sidecar User-Agent](/setup/configuration/hoop-sidecar/telemetry#identify-outbound-requests).
+
 ### The client leg is a different hop
 
-`upstream_tls` covers the Sidecar-to-backend hop. It does not encrypt traffic
-between the client and Sidecar.
+`upstream_tls` does not encrypt the client connection. To inspect encrypted traffic, terminate client TLS on a supported listener with `downstream_tls`, or at a proxy in front. End-to-end TLS passthrough prevents inspection. With upstream mTLS the backend sees the Sidecar's certificate, not the client's.
 
-A MySQL lane refuses `downstream_tls` because the gate must inspect plaintext
-MySQL frames. Keep that hop on loopback, a unix socket, one pod, or a private
-network. A client using `--ssl-mode=DISABLED` works with plaintext and TLS
-upstreams. The MySQL protocol guide documents the additional behavior of
-`PREFERRED` and `REQUIRED`.
+```yaml
+downstream_tls:
+  cert_file: /etc/hoop-inspect/certs/relay.crt
+  key_file: /etc/hoop-inspect/certs/relay.key
+```
 
-Other protocol lanes can terminate client TLS themselves or accept plaintext
-from a terminating proxy. See each protocol page before exposing a listener.
+The Sidecar loads the key pair at startup. A missing or invalid file fails startup before any client connects. Check the [listener protocol](#listeners) before exposing a port: PostgreSQL and MySQL negotiate TLS in-band, unlike a TLS-on-connect listener. MySQL requires a [credential pool](/setup/configuration/hoop-sidecar/credential-injection) to terminate client TLS. Without a pool, keep the plaintext client connection on a private path. See [MySQL TLS modes](/setup/configuration/hoop-sidecar/protocols/mysql#tls-on-each-leg).
 
 ---
 
@@ -1261,11 +1296,14 @@ listeners:
 
 ## Editing the file of a running process
 
-The Sidecar stats its config file every ten seconds and re-reads it when the size or modification time changes, or at once on `SIGHUP` (`kill -HUP <pid>`, `docker kill -s HUP <container>`). What the edit touches decides what happens:
+A **standalone** Sidecar checks its config file every ten seconds and reads it again when the size or modification time changes. Force a read even if the bytes did not change with `kill -HUP <pid>` or `docker kill -s HUP <container>`. This also rereads a [local license file](#changing-the-license-of-a-running-process).
+
+On Kubernetes, mount a ConfigMap as a directory, not through `subPath`. Allow for the kubelet's sync interval before the Sidecar sees the new file. See [Using an existing ConfigMap](/install/kubernetes#using-an-existing-configmap).
 
 | Edit | The Sidecar | Log line |
 |---|---|---|
-| guardrails, masking, `pii`, OPA, a listener's `analyzer` block, the `license` key | swaps the rules in place; open connections keep the rules they started with | `config file configuration applied` |
+| guardrails, masking, `pii`, OPA, a listener's `analyzer` block, the active `license` key | applies in place; open connections keep their original rules | `config file configuration applied` with the generation |
+| turning masking on or off on `grpc`, `spanner` or `ssh` | keeps the previous setting | `restart to apply it` |
 | a listener added | builds the lane, binds its socket, serves it | `listener started` |
 | a listener deleted | closes its socket and the connections on it | `listener stopped` |
 | a running listener's own fields: `listen`, `upstream`, `protocol`, TLS, `descriptors` | keeps serving what it had | `restart to apply it`, naming the listener |
@@ -1273,9 +1311,12 @@ The Sidecar stats its config file every ten seconds and re-reads it when the siz
 | a listener added or deleted while another has no `name` | keeps serving what it had | `restart to apply it` |
 | an `ica` listener added, or any listener added while an `ica` listener runs | keeps serving what it had | `restart to apply it`, naming the listener |
 | listeners that share one `name` added or changed | keeps serving what it had | `restart to apply it`, naming the listener |
-| `audit`, `admin`, `log_level`, the top-level `analyzer` section, `plugins` | keeps serving what it had | `restart to apply it` |
+| `audit`, `admin`, `log_level`, top-level `analyzer`, `plugins`, `trust` or `openshell` | keeps serving what it had | `restart to apply it` |
+| adding `control_plane_url` | keeps running standalone | `restart to connect to it` |
 
 The other listeners keep their sockets and their connections through an add or a delete. Every lane kind but `ica` starts this way and every lane kind stops this way, unix sockets included: the Sidecar binds the path on add and unlinks it on delete.
+
+On gRPC, Spanner and SSH listeners, rule changes apply to new RPCs or connections. Changing existing mask rules is different from switching masking on or off.
 
 Added listeners bind before anything else in the file applies. A listener that cannot start (a port another process holds, a socket path the Sidecar cannot write to, a file it names that is not mounted) refuses the whole edit: no lane starts, no rule moves, the running lanes keep serving, and the log names the listener and the error:
 
@@ -1287,13 +1328,13 @@ The Sidecar tries the same file again on each tick and logs the warning once, so
 
 Unnamed listeners are keyed by position (`listener[0]`, `listener[1]`), so inserting one would rename the ones after it; name every listener before you add or delete one on a running process.
 
-Under a Control Plane the [heartbeat](/control-plane/connect-sidecar#staying-in-sync) delivers the edit and reaches the same outcome.
+With a Control Plane, `SIGHUP` does not reload the configuration. The [heartbeat](/control-plane/connect-sidecar#staying-in-sync) applies changes under the same restart rules. In [disk mode](/control-plane/connect-sidecar#configuration-ownership), restart after editing the file to ensure the Sidecar reads and reports it. In managed mode, edit in Hoop instead.
 
 ---
 
 ## Validate before you deploy
 
-Nothing needs to be running:
+Validate before serving traffic. A configuration that relies on a Control Plane or remote resources needs access to them during validation:
 
 ```bash
 hoop start sidecar --config config.yaml --validate
@@ -1303,11 +1344,22 @@ hoop start sidecar --config config.yaml --validate
 config OK: 2 listener(s)
   license: missing, running the free tier. Add one with the license flag, the HOOP_LICENSE environment variable, or the "license" key in the config file
   limits: 1 guardrail rule(s), 1 data masking rule(s)
-  appdb            postgres  enforcing 2 rule(s) + masking
-  httpbin          http      enforcing 4 rule(s) + opa + masking
+  appdb            postgres  enforcing 1 rule(s) + masking
+  httpbin          http      enforcing 1 rule(s) + opa + masking
 ```
 
-Validation builds every lane, so it catches what a syntax check cannot, and it reports every problem in one run rather than one per restart.
+Each line includes inherited rules. Validation builds every listener and reports problems together, not one per restart. Use `--validate --strict` to fail on deprecated settings too.
+
+### Observe before enforcing
+
+Set `guardrails.mode: observe` on a listener to measure the effect of **all** its rules, including inherited ones. The startup log and `/config` show the mode. Count would-be denials in a JSON lines audit file:
+
+```bash
+jq -r 'select(.metadata["guardrails.would_deny"]) | .metadata["guardrails.would_deny"]' \
+  audit.jsonl | sort | uniq -c | sort -rn
+```
+
+Observe still evaluates policy, including configured analyzer and OPA calls. It does not bypass validation, unsafe-stream refusals or failed audit writes with `audit.fail_open: false`. To skip inherited guardrails instead, set `guardrails: {rules: []}`.
 
 ### What startup refuses
 
@@ -1383,7 +1435,9 @@ Three more refusals arrived with findings, each one a config that would load and
 | `action` set at all on a deprecated `ai_analysis` rule | That form defers per risk level through `high`, `medium` and `low`, and two spellings would leave two answers for one question. The analyzer block has no `action` field at all. |
 | `access` set to anything but `read` or `write` | Unknown access, naming the rule. Empty matches either. |
 
-**A `mask` block on a protocol whose codec can carry neither masking mechanism**, naming the lane, plus a `mask.rules` entry with neither `entities` nor `columns`, empty rule lists, duplicate listen addresses, missing upstreams and an `opa` block with no URL.
+Validation also rejects masking on a protocol that cannot mask, a mask rule with neither `entities` nor `columns`, duplicate listen addresses, missing required upstreams and an OPA configuration missing its URL. An explicit `opa: {}` on a listener is a valid opt-out.
+
+An `http` block on a non-HTTP listener, `authorization` in the header allowlist, or a credential file writable by the group or readable by others also fails validation.
 
 ### On an `ssh` lane
 
@@ -1408,26 +1462,34 @@ An `ssh` lane terminates its protocol instead of relaying it, so several keys th
 
 ## Migrating from `policy`
 
-The old `policy` section split into `guardrails` and `opa`, and four fields went away. Deprecated spellings still load and log a warning at startup, so an existing file keeps working; they are not part of the specification above and will be removed. Do not write both spellings of one concept into the same file.
+The old `policy` section split into `guardrails` and `opa`. Deprecated spellings warn at startup. Do not set both spellings at the same scope.
 
-The Sidecar rewrites a file mechanically: `hoop-inspect --migrate --config config.yaml --migrate-out config-new.yaml` folds every deprecated spelling below onto its replacement (including `type: ai_analysis` rules onto listener [`analyzer`](/setup/configuration/hoop-sidecar/risk-analysis) blocks where the move is faithful) and emits a document that passes `--validate --strict`, reporting anything it left for you on stderr. Comments and key order are not preserved; review the diff before deploying.
+```bash
+hoop start sidecar --config config.yaml --migrate --migrate-out config-new.yaml
+hoop start sidecar --config config-new.yaml --validate --strict
+```
+
+The output extension selects YAML or JSON. Standard output uses the input format. Check stderr for settings the migration could not move, such as two `ai_analysis` rules on one listener. Resolve those before strict validation. Review the diff: comments and key order are not preserved.
 
 | Deprecated | Replacement | Notes |
 |---|---|---|
 | `policy.rules` | `guardrails.rules` | Same rule types, same fields, same first-match-wins. |
 | `policy.opa` | `opa`, top level or per listener | Same fields. It is now a sibling of `guardrails`, not a child. |
 | `policy.enforce` | `guardrails.mode` | `true` loads as `enforce`, `false` as `observe`. |
-| `mask.enabled` | *(removed)* | A `mask` block with rules masks. |
+| `mask.enabled: true` | Omit `enabled` | Nonempty `mask.rules` turns masking on. |
+| `mask.enabled: false` | `mask: {rules: []}` | The old setting still disables masking even with rules present. |
 | `mask.rules[].entity` | `mask.rules[].entities` | A list, even for one type. `entity: US_SSN` becomes `entities: [US_SSN]`. |
-| `listeners[].connection` | *(removed)* — use `name` | The listener's `name` is the label audit events and `input.context.connection` carry. |
+| `listeners[].connection` | `listeners[].name` | Fills `name` if it is empty. |
+| `audit.fail_closed` | `audit.fail_open` | Invert the value. `fail_closed: false` becomes `fail_open: true`. |
+| `guardrails.rules[].type: ai_analysis` | Listener `analyzer` | See [Risk Analysis](/setup/configuration/hoop-sidecar/risk-analysis) for migration examples. |
 | `pii` *(required)* | `pii` *(optional)* | Omitted, every supported entity is enabled. |
 | `analyzer.<level>: require_review` | `require_approval` | Works. A local file warns. |
 | `analyzer.approval_rule` | `analyzer.approvers.<level>: {type: human, groups: [...]}`; see [Holding a statement for a person](/setup/configuration/hoop-sidecar/risk-analysis#holding-a-statement-for-a-person) | Works. A local file warns, and `--migrate` names each listener that has one. |
 
-Three of those changes alter behavior rather than spelling:
+Check these defaults before restarting:
 
 - **A config that never set `enforce` starts denying.** `guardrails.mode` defaults to `enforce`. Run `--validate` first and read the resolved rule count per listener. Set `guardrails.mode: observe` to evaluate rules without denying.
-- **A `mask` block is live on sight.** A block left in place with `enabled: false` used to be inert. Delete the rules to keep it off.
+- **Audit failures deny by default.** Review the [audit settings](#audit) if your old configuration omitted `fail_closed`.
 - **PII detection is on by default.** A config that omitted `pii` detected nothing; the same file now enables every supported entity. Detection alone changes no traffic, since masking rewrites only what a `mask` rule names, but `analyzer.send: redacted` now has a detector to work with and `pii` guardrail rules can name any supported type.
 
 `--validate` prints `observing N rule(s), denying none` for a listener in `observe` mode.

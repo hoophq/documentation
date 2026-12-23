@@ -1,25 +1,21 @@
 ---
 title: "Control Plane"
-description: "The brain of the operation. Centralizes Sidecars and delivers rule sets to all of them."
+description: "Connect a Sidecar, see what it runs and manage configuration and licenses across a fleet."
 ---
 
-A single [Sidecar](/core-concepts/sidecar) reads one config file and needs nothing else. That is deliberate, and it stops working the moment you run twenty of them: twenty files, twenty deploys to change one rule, and no single place that says which rules are actually live.
-
-The Control Plane is that place. Sidecars register with it, ask it for their configuration, and it answers. Rules are written once and delivered everywhere.
+A [Sidecar](/core-concepts/sidecar) inspects traffic and applies rules in process. The Control Plane shows what each Sidecar runs, distributes managed configurations and supplies the organization license. Client traffic does not pass through it.
 
 <Note>
-  The Control Plane is an **Enterprise** feature. Sidecars keep working without one — they just read their config from disk. [Talk to us](https://hoop.dev/start).
+  The free plan connects one Sidecar to `https://use.hoop.dev`. Running your own Control Plane, managing multiple Sidecars or running standalone with a local license requires [Enterprise](https://hoop.dev/start).
 </Note>
 
 ---
 
 ## How it works
 
-The Sidecar is always the side that reaches out, and what it asks for is its configuration.
+The Sidecar makes an outbound [handshake](/control-plane/connect-sidecar#the-handshake) at startup and about once a minute after that. It authenticates with a token or a [service account](/setup/configuration/hoop-sidecar/service-accounts). No inbound firewall rule is needed on the Sidecar host.
 
-- **Nothing to maintain:** the Sidecar boots, finds its server host, loads the configuration available to it into memory, and keeps running. There is no session to hold open and nothing to reconnect.
-- **The token is the authentication:** the Sidecar pings with its token, and the Control Plane answers — *I know which Sidecar you are, use this configuration.*
-- **Ordinary HTTP:** configuration moves over a plain request and response. Nothing is tunnelled, so neither side has to know the other's physical address.
+A new Sidecar reports its local file; the Control Plane displays the configuration and leaves the file in charge. Select [Manage in Hoop](/control-plane/connect-sidecar#configuration-ownership) to switch to Control Plane management. The next heartbeat delivers the managed document.
 
 A Sidecar that loses contact keeps serving traffic with the configuration it already holds, so a Control Plane restart is not an outage for the resources behind it. The exception is a listener that holds statements for human approval: it files each held statement with the Control Plane, so while the Control Plane is unreachable, every statement that listener would hold is denied.
 
@@ -41,20 +37,21 @@ An analyzer risk level set to `require_approval` holds the statement. When the l
 
 ### One view of every Sidecar
 
-Which Sidecars are running, what each one resolved, and when it last checked in.
+Check the version, last check-in and configuration status of each Sidecar. To see individual sessions and link statements to approvals, enable [session events](/control-plane/connect-sidecar#session-events).
 
 ---
 
 ## When you need one
 
-Start with a Sidecar. Add the Control Plane when there is more than one to manage.
+Configuration ownership and licensing are independent choices.
 
-| | Sidecar alone | Sidecar + Control Plane |
+| | File on disk | Manage in Hoop |
 |---|---|---|
-| Configuration | one file per Sidecar, on disk | written once, delivered to every Sidecar |
-| Rules | one Data Masking rule and one Guardrail, free | unlimited, plus pre-configured rule sets |
-| Visibility | that Sidecar's local admin API | every Sidecar in one place |
-| Licensing | free | Enterprise |
+| Configuration | Distribute a file to each instance | Manage one configuration per Sidecar and deliver it to its replicas |
+| Visibility | Local admin API, plus the reported file when connected | Fleet status, changes and errors in the web app |
+| Licensing | Local license when standalone, organization license when connected | Organization license |
+
+See [Licensing](/setup/configuration/hoop-sidecar/config-file#licensing) for rule limits, renewal and expiry.
 
 ---
 
