@@ -51,6 +51,17 @@ directions.
 `COM_STMT_EXECUTE` carries a numeric statement id instead of SQL. The codec
 records the text from `COM_STMT_PREPARE` and uses it for policy and audit when
 the client executes that id.
+If the Sidecar did not see the prepare, the execution is `unknown`. Include
+`unknown` in a deny rule to block it.
+
+The AI Analyzer reuses the prepare verdict for execute and fetch on that
+connection (`ai_status: cached`). A new approval hold still applies. Close
+and reset do not run SQL or trigger classification. Look for `prepare`,
+`run`, `release` or `reset` in `sql.prepared`.
+
+The cache matches the database and exact SQL text. It retains up to 1,024
+open texts and the last 256 closed texts. An evicted statement needs a new
+classification.
 
 A server-side cursor returns column definitions when it opens, then sends
 binary rows through `COM_STMT_FETCH` without repeating those definitions. The
@@ -60,6 +71,9 @@ each copy after its walker passes the fetch that preceded `COM_STMT_CLOSE` or
 
 The codec refuses a fetch when it did not observe the cursor open. Forwarding
 such rows would leave column-based masking with no column names.
+
+Keep pipelining to at most 1,024 commands awaiting replies per connection.
+The Sidecar refuses a longer queue as malformed.
 
 ---
 
@@ -89,7 +103,7 @@ database legs use separate settings.
 
 | Leg | Options |
 |---|---|
-| client → lane | Plaintext. The lane refuses `downstream_tls` on MySQL. |
+| client → lane | Plaintext. The lane refuses `downstream_tls` on MySQL, unless it holds a [`credentials`](/setup/configuration/hoop-sidecar/credential-injection#mysql) pool. |
 | lane → database | Plaintext when `upstream_tls` is absent, or verified TLS when the block is present. |
 
 Use `--ssl-mode=DISABLED` for a client command that must work with either

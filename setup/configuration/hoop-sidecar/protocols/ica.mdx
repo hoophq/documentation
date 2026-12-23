@@ -1,0 +1,170 @@
+---
+title: "Citrix ICA"
+description: "Deploy screen masking between Citrix Gateway or Workspace and a VDA, verify inspection and diagnose session refusals."
+---
+
+The Sidecar terminates Citrix Session Reliability (CGP) on both legs. It reads ThinWire screen updates with optical character recognition (OCR), detects sensitive text and masks the affected pixels before sending the frame to Workspace. In inspected mode, a frame that cannot be inspected is blocked. OCR can still miss sensitive text.
+
+## Start with one VDA
+
+Register the Virtual Delivery Agent (VDA) with Citrix using the Sidecar address. The broker must direct Citrix Gateway or Workspace to the listener. Set `upstream` to the real VDA, not the address advertised to clients. This mode needs no routing changes or elevated privileges.
+
+```yaml config.yaml
+admin:
+  listen: 0.0.0.0:19000
+  ica_readiness_json: true
+audit:
+  file: "-"
+ica:
+  max_sessions: 32
+  options: {ocr_workers: 4}
+listeners:
+  - name: vdi-finance
+    protocol: ica
+    listen: 0.0.0.0:2598
+    upstream: 10.77.0.30:2598
+    ica:
+      tenant_id: finance
+      source_cidrs: [10.20.1.10/32]
+```
+
+Set `source_cidrs` to the actual connecting peer, such as the Citrix Gateway subnet IP (SNIP). Without this list, a fixed listener admits any reachable source. Restrict the admin port to trusted probes. For a native install, use `127.0.0.1:19000` for local probes.
+
+ICA carries pixels, not statements. Validation refuses inherited or local Guardrails, ordinary mask rules, AI Analyzer and OPA settings, as well as `upstream_tls`, `downstream_tls`, `identity_header`, `google_identity` and `caller_token`. Clear inherited rules on the listener with `guardrails: {rules: []}`, `mask: {rules: []}` and `opa: {}`. Keep analyzer settings off ICA listeners.
+
+## Install on Linux
+
+Use the ICA image, which includes the OCR worker, Tesseract, ONNX Runtime and the named entity recognition (NER) model. Set `VERSION` to your release tag without the `-ica` suffix.
+
+```sh
+docker run -d --name hoop-ica \
+  -p 2598:2598/tcp -p 127.0.0.1:19000:19000 \
+  -v "$PWD/config.yaml:/etc/hoop-inspect/config.yaml:ro" \
+  "hoophq/hoopsidecar:${VERSION}-ica"
+curl -i http://127.0.0.1:19000/readyz
+```
+
+Or install the matching Linux amd64 bundle on Ubuntu 24.04 or Debian 12. Run these commands in Bash and check that the archive passes checksum verification before installing:
+
+```bash
+set -eo pipefail
+V=$(curl -fsSL https://releases.hoop.dev/release/latest.txt)
+base="https://releases.hoop.dev/release/$V"
+archive="hoop-ica-assets_${V}_Linux_amd64.tar.gz"
+curl -fsSLO "$base/$archive"
+curl -fsSL "$base/checksums.txt" | grep -F "$archive" | sed 's# ./dist/binaries/# #' | sha256sum -c
+mkdir ica-assets
+tar -xzf "$archive" -C ica-assets
+sudo ica-assets/install.sh --config config.yaml --start
+```
+
+The installer runs `hoop-ica` under systemd. Use `--model-dir` with a local model on an offline host. Installing a newer bundle updates the binary, worker and ONNX Runtime while retaining the configuration and model.
+
+With the assets installed, the Linux CLI can also run the file with `hoop start sidecar --config config.yaml` instead of the service. macOS and Windows CLIs refuse ICA listeners. The Control Plane offers ICA only to a Sidecar that advertises `protocol:ica` after checking the build and installed assets.
+
+## Choose a routing mode
+
+Use **one** of a fixed `upstream`, `ica.transparent` or `ica.slots` per listener. All listeners share the top-level `ica` runtime.
+
+### Transparent routing
+
+Use this mode if traffic already crosses the Sidecar host and you cannot change VDA registration. The Sidecar uses the original destination as the VDA and checks both endpoints against the configured networks and ports.
+
+```yaml
+listeners:
+  - name: vdi
+    protocol: ica
+    listen: 0.0.0.0:2598
+    ica:
+      tenant_id: finance
+      transparent:
+        source_cidrs: [10.20.1.10/32]
+        upstream_cidrs: [10.77.0.0/16]
+        upstream_ports: [2598]
+```
+
+Configure Linux nftables TPROXY and policy routing on the host. Grant `CAP_NET_ADMIN` with installer flag `--cidr` or Docker flags `--cap-add NET_ADMIN --network host` instead of port publishing. A plain TCP forward loses the original destination. Use a fixed upstream after such a forward.
+
+### TCP port slots
+
+Use consecutive unprivileged ports for a group of named VDAs. Each port selects one VDA. Gateway sources and frontend and destination networks are required. Slots do not support EDT.
+
+```yaml
+listeners:
+  - name: desktops
+    protocol: ica
+    listen: 0.0.0.0:21001
+    ica:
+      tenant_id: finance
+      source_cidrs: [10.20.1.10/32]
+      slots:
+        first_port: 21001
+        count: 2
+        upstream_pattern: desktop%03d.lab.local
+        upstream_port: 2598
+        frontend_cidr: 10.240.16.0/22
+        upstream_cidrs: [10.77.0.0/24]
+```
+
+Use one `%d` or `%03d` pattern or supply `names` instead. Permit both ports, 21001 and 21002 in this example. DNS resolution at connection time has a two-second timeout and a cache of at most 30 seconds. The Sidecar checks the resolved address before dialing. Look for `slot`, `upstream_name` and `upstream` in the audit trail.
+
+### Experimental EDT over UDP
+
+Set `ica.edt: true` **on the listener** to accept EDT alongside TCP on the same IPv4 address and port. Publish `-p 2598:2598/udp` in Docker or add a UDP TPROXY rule for transparent routing. Clients that cannot reach UDP fall back to TCP.
+
+Set **top-level** `ica.edt.retention_sec` to control how long suspended sessions can reconnect (1 to 600 seconds, default 120). `ica.edt.replay_budget_bytes` caps queued replay data at 512 MiB by default, up to 8 GiB.
+
+## Verify inspection and capacity
+
+Run `hoop start sidecar --config config.yaml --validate` on the target host. Read the notes even if validation succeeds: a valid configuration can still lack the OCR worker or other assets required to serve traffic. Validation does not load the model. Startup can take minutes. `GET /readyz` returns 503 while the runtime loads.
+
+With `admin.ica_readiness_json: true`, check for HTTP 200, `inspection_enabled: true`, `protocol_validation_enabled: true` and `graphics_bypassed: false`. Open a fresh Workspace session and display a synthetic email address to verify masking. A ready forwarding service alone does not prove inspection is active.
+
+- `ica.max_sessions` limits concurrent TCP and EDT sessions across the process (default 32). Excess connections are refused under `session_admission`.
+- `ica.readiness_capacity` defaults to false. Enable it to signal capacity to a load balancer. `ica.readiness_headroom` reserves space in the readiness signal, not the admission limit. Check that existing connections survive readiness changes first.
+- `ica.drain_timeout_sec` defaults to 30 seconds and accepts up to 3,600. Set Kubernetes termination grace longer than the drain timeout. Sessions do not migrate between pods.
+
+### CPU and GPU masking
+
+CPU masking is conservative by default. On supported builds, `ica.options.pii_matches_only: true` replaces previous masks with accepted matches from a fresh full-screen Tesseract scan on each visible update. This can increase latency. Unreadable or missed text can remain visible. OCR, policy and protocol errors still block output.
+
+For Linux amd64 GPU deployments, use the `ica-gpu` image build target or `ica-gpu-assets` bundle with matching TurboOCR, TensorRT and CUDA ONNX assets. Set `ica.options.ocr_backend: turboocr`, `ner_backend: ort` and `ner_accelerator: cuda` under the same `options` block. Remove CPU-specific worker settings. GPU builds do not fall back to CPU. Check `/readyz` after startup to verify provider initialization.
+
+## Diagnose sessions
+
+The audit principal is `ica.tenant_id`, not the user who logs into the VDA. The normal audit trail records lifecycle events, not pixels, recognized text, detections or traffic bytes.
+
+| Event | What to check |
+|---|---|
+| `violation` without a session ID | `gateway_source_policy`: check the actual peer. `original_destination`: check routing and destination limits. `session_admission`: check capacity. |
+| `session_start` then `session_end` | Check duration, frame and OCR batch counts, and the final decision (`release`, `release_uninspected` or EDT `expired`). |
+| `violation` with `rule: block` | The Sidecar blocked the session before it ended. `denied_count` is 1. |
+| `error` | Check the reported stage and reason. If the audit sink refuses `session_start`, the default fail-closed policy stops the session. |
+
+`metadata.transport` distinguishes `tcp` and `edt-v4` except on refused TCP connections. EDT refusals are grouped by source and stage every ten seconds. `metadata.suppressed` counts grouped datagrams and `metadata.dropped` counts refusal rows that could not be queued.
+
+## Temporary diagnostics
+
+<Warning>
+Both modes below bypass decoding, OCR and masking across the process. Pause normal launches and use only isolated synthetic sessions. Neither mode supports EDT or a mixed-protocol process. Do not combine them. An external GPU relay needs separate authorization for uninspected forwarding.
+</Warning>
+
+**Connectivity without recording:** Set top-level `ica.raw_tcp.enable: true` and restart. Keep the normal assets and routing settings. Network admission and the shared session limit still apply. There is **no expiry**. Remove the setting and restart to restore inspection. `SIGHUP` alone is insufficient.
+
+**Bounded recording:** Only for an approved reproduction, enable `admin.ica_readiness_json: true` and add the following under the existing top-level `ica` block. Replace `until` with an absolute RFC 3339 timestamp no more than one hour ahead.
+
+```yaml
+diagnostic_recording:
+  acknowledge_unredacted: true
+  until: "REPLACE-WITH-RFC3339-EXPIRY"
+  output_dir: /var/lib/hoop/ica-diagnostics/reproduction-001
+  max_bytes: 536870912
+  max_sessions: 3
+  session_timeout_sec: 900
+```
+
+1. Save the normal config. Use a **new** output directory under a private, writable `0700` parent with no symlinks. Reserve at least 1 GiB of free disk in addition to the capture. Both directions can contain credentials, tickets, clipboard data and screen contents.
+2. Validate, then stop and restart the process. A separate relay must authorize the same expiry. Check `/readyz` for `inspection_enabled: false` and `diagnostic_recording` metadata.
+3. Start a fresh session. Only one recording runs at a time. The limits shown are defaults: 512 MiB total (maximum 1 GiB), three admissions and 900 seconds per session. TCP probes consume admissions too.
+4. Expiry or a recording limit closes the raw session and restores inspection for new connections. To stop early, restore the saved file and restart. Verify inspected readiness and masking in a new session before resuming launches.
+5. Transfer finalized captures only through the approved private support channel. The Sidecar does not upload or delete them.

@@ -112,7 +112,8 @@ SPANNER_EMULATOR_HOST=lane.internal:29010
 ## Limits
 
 - Capturing lanes refuse compressed messages and strip `grpc-accept-encoding` upstream. Google SDKs leave compression off by default; a client that enables gzip fails with code 12.
-- A capturing lane holds one message up to 16 MiB for inspection. Spanner allows commits far past that, so a workload with large mutations belongs on a method-only lane (drop `capture_payload`) or behind a size review.
+- The fixed [16 MiB message limit](/setup/configuration/hoop-sidecar/protocols/grpc#wire-message-limit) applies to requests held for capture or strict mode and responses held for capture, strict mode or masking. Split large mutations before sending them. A method-only listener does not inspect SQL.
+- Set `inspection_budget_bytes` at the top level to bound messages held across **all Spanner and gRPC listeners**. The default is half the cgroup memory limit, or no aggregate limit without one. See [The inspection budget](/setup/configuration/hoop-sidecar/protocols/grpc#the-inspection-budget) for sizing, timeouts and diagnostics.
 - Response masking by field name has nothing to bind to: Spanner returns rows as positional `google.protobuf.Value` lists. Request-side fields mask; result columns keep their values.
 
 ---

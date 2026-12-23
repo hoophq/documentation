@@ -121,7 +121,7 @@ The TDS version the client speaks decides who terminates its TLS, and with it th
 | TDS 7.x, `ENCRYPT_OFF` | The server encrypts the login packet alone and leaves the statements readable | No one: the codec passes the encrypted login through and inspects the session after it |
 | TDS 7.x, `ENCRYPT_ON` | The whole session travels encrypted inside `0x12` packets, which no generic proxy can unwrap | No one can, so the lane fails closed instead of forwarding bytes it cannot read |
 
-The hop from the lane to SQL Server stays plaintext: the Linux build accepts no TLS shape the Sidecar can originate, so leave `upstream_tls` unset and keep that hop inside the pod or host boundary. The reasoning and every negotiation detail live in [Kerberos and SQL Server](/setup/configuration/hoop-sidecar/kerberos#tds-7x-encrypts-the-login-and-nothing-else).
+On a plain relayed lane without a `credentials` pool, the hop from the lane to SQL Server stays plaintext: leave `upstream_tls` unset and keep that hop inside the pod or host boundary. With a [`credentials`](/setup/configuration/hoop-sidecar/credential-injection#sql-server) pool, the Sidecar negotiates TDS `ENCRYPT_ON` TLS for the full upstream session and uses `upstream_tls` to verify the server certificate. The relay negotiation details live in [Kerberos and SQL Server](/setup/configuration/hoop-sidecar/kerberos#tds-7x-encrypts-the-login-and-nothing-else).
 
 ---
 
