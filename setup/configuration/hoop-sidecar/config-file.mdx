@@ -1294,7 +1294,7 @@ listeners:
 
 A Sidecar that runs its own config file checks it every ten seconds and reads it again when the size or modification time changes. Force a read even if the bytes did not change with `kill -HUP <pid>` or `docker kill -s HUP <container>`. This also rereads a [local license file](#changing-the-license-of-a-running-process).
 
-A standalone Sidecar runs its own file. So does a Sidecar connected to a Control Plane in [disk mode](/control-plane/connect-sidecar#configuration-ownership), such as the free plan's logged-in run. In disk mode the file watch and `SIGHUP` need Sidecar 1.377.0 or later. An older Sidecar in disk mode reads its file only when it starts.
+A standalone Sidecar runs its own file. So does a Sidecar connected to a Control Plane in [disk mode](/control-plane/connect-sidecar#configuration-ownership), such as a free plan Sidecar that logged in with `--config`. In disk mode the file watch and `SIGHUP` need Sidecar 1.377.0 or later. An older Sidecar in disk mode reads its file only when it starts.
 
 On Kubernetes, mount a ConfigMap as a directory, not through `subPath`. Allow for the kubelet's sync interval before the Sidecar sees the new file. See [Using an existing ConfigMap](/install/kubernetes#using-an-existing-configmap).
 
