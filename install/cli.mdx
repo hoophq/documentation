@@ -274,6 +274,42 @@ On a terminal, the Sidecar shows a dashboard. When it runs standalone from its c
 
 A run that logged in or that connects to a Control Plane has no `e` key. The free plan logs in, so its dashboard has no `e` key. When that run uses its own file (the Control Plane answers `load_from_disk: true`), edit the file in any editor: Sidecar 1.377.0 or later applies the edit within ten seconds, as [Editing the file of a running process](/setup/configuration/hoop-sidecar/config-file#editing-the-file-of-a-running-process) describes. `--log-format text` or `json` writes plain logs and shows no dashboard.
 
+### Edit the config file in a page
+
+`--edit` serves a page that edits the config file this run reads, checks it on this host, and reloads it on save:
+
+```bash
+hoop start sidecar --config config.yaml --edit
+```
+
+```
+level=INFO msg="config edit page listening" listen=127.0.0.1:9094 url="http://127.0.0.1:9094/?token=..." path=config.yaml
+```
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--edit` | off | Serves the edit page on a listener of its own. Without it, the Sidecar opens no such listener. |
+| `--edit-listen` | `127.0.0.1:9094` | The host:port of the page. Needs `--edit`. |
+
+- **The link is the way in.** The log prints it once, at any `log_level`. Its token is 32 random bytes, new at each start and valid until the process stops. A request without it gets `401` and reads and writes nothing.
+- **The page checks what only this host can check.** While you type, it runs the `--validate` check on the text in a process of its own, the same check the dashboard editor runs, so a text that takes too much memory or never loads cannot stop the Sidecar. It also reads each TLS file the Sidecar reads with the config, and dials each upstream address once with a 2 s limit, up to 64 addresses per check. The rest are shown as not dialed. A TLS file the next start reads blocks the save when the host cannot read it. A `trust.ca_file`, a `downstream_tls` key pair or a `mysql_auth_key_file` the host cannot read stops the text from loading: the page names the file and shows no other rows. A file a start goes on without is shown and does not block it: an `x509` credential, which the Sidecar reads when a connection needs it, and the Vault CA, without which a start keeps the host trust store plus `trust.ca_file`. An upstream that does not answer does not block it either. What the next start on this host would refuse blocks the save too: a port that does not exist, a TLS file with no usable certificate, an audit folder that is not there or takes no new file, a `control_plane_url` key, or a `require_review` rule on a run that shows no dashboard to review in.
+- **Save writes and reloads.** The file is replaced in one rename, with its mode and owner kept (and, on Linux, its ACL and extended attributes), and re-read as `SIGHUP` does: applied in place, `restart to apply it`, or the running config kept, with the reason.
+- **The owner stays.** A Sidecar that cannot give the new file the old owner writes nothing. One that cannot give it the old group (`docker run -u 1000` runs in group 0) keeps its own group only when the old group has the same rights as others, as in `0644` or `0600`. Otherwise it writes nothing.
+- **Line ends stay.** A line you did not edit keeps its own line end, CRLF or LF, and a new line takes the end most lines of the file have. The page finds the edited lines with a line diff, so a line you moved or copied can be taken for the original and get the file's usual end. In a large file with many edits far apart, the page cannot compare every line in time: it matches the lines in order, and a line you did not edit can then take the file's usual end too.
+- **A file it cannot write is not changed.** For a read-only mount or a ConfigMap, the page shows the diff and offers the new file as a download, to apply where the file comes from.
+- **A file that changed on disk is not overwritten.** If the file changed after the page read it, the save is refused and the page shows the diff.
+- **A lost answer is not a verdict.** If the answer to a save does not arrive (a port-forward that drops, a proxy error, no answer in 30 s), the page asks the Sidecar what became of that save and shows the real outcome. The Sidecar remembers the last 4096 saves while it runs, and a browser that sends a save again does not run it twice. For an older save, the page says it cannot tell. Save then sends the text again: a file that holds it already is not written, and a file that another change reached is not overwritten.
+
+<Warning>
+The page speaks plain HTTP. Keep it on loopback and reach it through `kubectl port-forward` or an SSH tunnel. Any other address logs a warning. The session cookie is sent to every HTTP service on that host while the process runs, because a browser keys cookies by host and not by port. Run with `--edit` only while you edit.
+</Warning>
+
+`--edit` needs a Sidecar that runs its file without a Control Plane, such as a run with a license or with `HOOP_SIDECAR_FREE_STANDALONE=true`. **The free plan logs in unless that variable is set, so by default it refuses `--edit`.** Any run that connects to a Control Plane (logged in, or by a token) refuses `--edit` before it logs in.
+
+Under a Control Plane, edit the configuration in the web app. When the Control Plane runs the Sidecar's own file (`load_from_disk`), edit the file by hand, as [Edit the config while it runs](#edit-the-config-while-it-runs) describes.
+
+`--validate`, `--migrate` and `--codec-test` refuse `--edit` too, because they exit before the page starts.
+
 ---
 
 ## Step 4: Watch it work
